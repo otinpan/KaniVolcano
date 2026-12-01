@@ -1082,6 +1082,7 @@ name = "kani-volcano-animation"
 version = "0.7.3"
 dependencies = [
  "anyhow",
+ "cgmath",
  "gltf",
  "serde_json",
 ]

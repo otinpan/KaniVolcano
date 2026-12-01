@@ -1,0 +1,220 @@
+use anyhow::{ensure, Result};
+use cgmath::{InnerSpace, Quaternion};
+
+use crate::{AnimationTrack, AnimationValues, Interpolation};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SampledValue {
+    Translation([f32; 3]),
+    /// Quaternion in glTF order: [x, y, z, w].
+    Rotation([f32; 4]),
+    Scale([f32; 3]),
+}
+
+/// Samples local TRS without advancing time or applying looping.
+/// Times outside the track are clamped to the first/last key.
+/// Key times must be finite and strictly increasing (validated by the loader).
+/// Sampling takes O(log N) time and allocates no memory.
+pub fn sample_track(track: &AnimationTrack, time: f32) -> Result<SampledValue> {
+    ensure!(time.is_finite(), "Invalid animation time");
+    ensure!(!track.time.is_empty(), "Animation track has no keys");
+
+    let next = track.time.partition_point(|&key| key <= time);
+    let last = track.time.len() - 1;
+    let a = next.saturating_sub(1).min(last);
+    // STEP
+    let b = if next == 0 || matches!(track.interpolation, Interpolation::Step) {
+        a
+    } else {
+        next.min(last)
+    };
+    let t = if a == b {
+        0.0
+    } else {
+        let duration = track.time[b] - track.time[a];
+        ensure!(duration.is_finite() && duration > 0.0, "Invalid animation key interval");
+        (time - track.time[a]) / duration
+    };
+
+    // CUBICSPLINE
+    if matches!(track.interpolation, Interpolation::CubicSpline) {
+        return Ok(match &track.values {
+            AnimationValues::Translation(values) =>
+                SampledValue::Translation(cubic(values, &track.time, a, b, t)?),
+            AnimationValues::Scale(values) =>
+                SampledValue::Scale(cubic(values, &track.time, a, b, t)?),
+            AnimationValues::Rotation(values) => {
+                // Interpolate all four components without flipping signs or normalizing tangents.
+                let q = quaternion(cubic(values, &track.time, a, b, t)?)?;
+                SampledValue::Rotation([q.v.x, q.v.y, q.v.z, q.s])
+            }
+        });
+    }
+
+    // STEP / LINEAR
+    match &track.values {
+        AnimationValues::Translation(values) | AnimationValues::Scale(values) => {
+            ensure!(values.len() == track.time.len(), "Invalid animation value count");
+            let value = std::array::from_fn(|i| values[a][i] * (1.0 - t) + values[b][i] * t);
+            ensure!(value.iter().all(|v: &f32| v.is_finite()), "Invalid animation value");
+            Ok(if matches!(track.values, AnimationValues::Translation(_)) {
+                SampledValue::Translation(value)
+            } else {
+                SampledValue::Scale(value)
+            })
+        }
+        AnimationValues::Rotation(values) => {
+            ensure!(values.len() == track.time.len(), "Invalid animation value count");
+            let start = quaternion(values[a])?;
+            let q = if a == b || t == 0.0 {
+                start
+            } else {
+                let mut end = quaternion(values[b])?;
+                // q and -q describe the same rotation; take the shortest arc.
+                if start.dot(end) < 0.0 { end = -end; }
+                start.slerp(end, t).normalize()
+            };
+            Ok(SampledValue::Rotation([q.v.x, q.v.y, q.v.z, q.s]))
+        }
+    }
+}
+
+fn cubic<const N: usize>(
+    values: &[[f32; N]], times: &[f32], a: usize, b: usize, t: f32,
+) -> Result<[f32; N]> {
+    ensure!(times.len().checked_mul(3) == Some(values.len()), "Invalid animation value count");
+    // Each key stores [in_tangent, value, out_tangent].
+    let value = if a == b || t == 0.0 {
+        values[3 * a + 1]
+    } else {
+        let dt = times[b] - times[a];
+        let t2 = t * t;
+        let t3 = t2 * t;
+        let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+        let h10 = (t3 - 2.0 * t2 + t) * dt;
+        let h01 = -2.0 * t3 + 3.0 * t2;
+        let h11 = (t3 - t2) * dt;
+        std::array::from_fn(|i| {
+            h00 * values[3 * a + 1][i] + h10 * values[3 * a + 2][i]
+                + h01 * values[3 * b + 1][i] + h11 * values[3 * b][i]
+        })
+    };
+    ensure!(value.iter().all(|v| v.is_finite()), "Invalid animation value");
+    Ok(value)
+}
+
+fn quaternion(value: [f32; 4]) -> Result<Quaternion<f32>> {
+    let q = Quaternion::new(value[3], value[0], value[1], value[2]);
+    ensure!(q.magnitude2().is_finite() && q.magnitude2() > 0.0, "Invalid animation quaternion");
+    Ok(q.normalize())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn translation(interpolation: Interpolation) -> AnimationTrack {
+        AnimationTrack { node: 0, time: vec![1.0, 3.0, 4.0], interpolation,
+            values: AnimationValues::Translation(vec![[0.0; 3], [10.0; 3], [20.0; 3]]) }
+    }
+
+    #[test]
+    fn linear_and_step_handle_boundaries_and_exact_keys() {
+        for (mode, middle) in [(Interpolation::Linear, 5.0), (Interpolation::Step, 0.0)] {
+            let track = translation(mode);
+            for (time, value) in [(-1.0, 0.0), (1.0, 0.0), (2.0, middle), (3.0, 10.0), (4.0, 20.0), (8.0, 20.0)] {
+                assert_eq!(sample_track(&track, time).unwrap(), SampledValue::Translation([value; 3]));
+            }
+        }
+    }
+
+    #[test]
+    fn scale_and_single_key_tracks() {
+        let mut track = translation(Interpolation::Linear);
+        track.values = AnimationValues::Scale(vec![[1.0; 3], [3.0; 3], [5.0; 3]]);
+        assert_eq!(sample_track(&track, 2.0).unwrap(), SampledValue::Scale([2.0; 3]));
+        track.time = vec![2.0];
+        track.values = AnimationValues::Scale(vec![[3.0; 3]]);
+        for time in [-1.0, 2.0, 9.0] {
+            assert_eq!(sample_track(&track, time).unwrap(), SampledValue::Scale([3.0; 3]));
+        }
+    }
+
+    #[test]
+    fn rotation_uses_shortest_arc_and_returns_unit_quaternion() {
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        // Negative representation of a 90-degree Z rotation.
+        let mut track = AnimationTrack { node: 0, time: vec![0.0, 2.0],
+            interpolation: Interpolation::Linear,
+            values: AnimationValues::Rotation(vec![[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, -h, -h]]) };
+        let SampledValue::Rotation(q) = sample_track(&track, 1.0).unwrap() else { panic!() };
+        let angle = std::f32::consts::PI / 8.0;
+        assert!((q[2] - angle.sin()).abs() < 1.0e-6);
+        assert!((q[3] - angle.cos()).abs() < 1.0e-6);
+        assert!((q.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 1.0e-6);
+        track.interpolation = Interpolation::Step;
+        assert_eq!(sample_track(&track, 1.0).unwrap(), SampledValue::Rotation([0.0, 0.0, 0.0, 1.0]));
+        track.interpolation = Interpolation::Linear;
+        track.values = AnimationValues::Rotation(vec![[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, -1.0]]);
+        assert_eq!(sample_track(&track, 1.0).unwrap(), SampledValue::Rotation([0.0, 0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn cubic_vectors_scale_tangents_by_key_interval_and_clamp_to_values() {
+        for scale in [false, true] {
+            let values = vec![[99.0; 3], [0.0; 3], [4.0; 3], [-2.0; 3], [10.0; 3], [99.0; 3]];
+            let mut track = AnimationTrack { node: 0, time: vec![1.0, 3.0],
+                interpolation: Interpolation::CubicSpline,
+                values: if scale { AnimationValues::Scale(values) } else { AnimationValues::Translation(values) } };
+            for (time, expected) in [(-1.0, 0.0), (1.0, 0.0), (1.5, 2.875), (2.0, 6.5), (3.0, 10.0), (8.0, 10.0)] {
+                let expected = if scale { SampledValue::Scale([expected; 3]) }
+                    else { SampledValue::Translation([expected; 3]) };
+                assert_eq!(sample_track(&track, time).unwrap(), expected);
+            }
+            track.time = vec![1.0];
+            track.values = AnimationValues::Translation(vec![[99.0; 3], [7.0; 3], [99.0; 3]]);
+            for time in [-1.0, 1.0, 8.0] {
+                assert_eq!(sample_track(&track, time).unwrap(), SampledValue::Translation([7.0; 3]));
+            }
+        }
+    }
+
+    #[test]
+    fn cubic_rotation_preserves_signs_and_normalizes_only_the_result() {
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        let mut track = AnimationTrack { node: 0, time: vec![0.0, 2.0],
+            interpolation: Interpolation::CubicSpline,
+            values: AnimationValues::Rotation(vec![
+                [0.0; 4], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 2.0, 0.0],
+                [0.0; 4], [0.0, 0.0, h, -h], [0.0; 4],
+            ]) };
+        let SampledValue::Rotation(q) = sample_track(&track, 1.0).unwrap() else { panic!() };
+        // At the midpoint: value weights = 1/2, outgoing tangent weight = dt/8.
+        let z = 0.5 * h + 0.5;
+        let w = 0.5 - 0.5 * h;
+        let length = (z * z + w * w).sqrt();
+        assert!((q[2] - z / length).abs() < 1.0e-6);
+        assert!((q[3] - w / length).abs() < 1.0e-6);
+        let SampledValue::Rotation(end) = sample_track(&track, 3.0).unwrap() else { panic!() };
+        assert!((end[2] - h).abs() < 1.0e-6 && (end[3] + h).abs() < 1.0e-6);
+        // A zero quaternion must return an error rather than NaNs.
+        track.values = AnimationValues::Rotation(vec![
+            [0.0; 4], [0.0, 0.0, 0.0, 1.0], [0.0; 4],
+            [0.0; 4], [0.0, 0.0, 0.0, -1.0], [0.0; 4],
+        ]);
+        assert!(sample_track(&track, 1.0).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_input_and_value_counts() {
+        assert!(sample_track(&AnimationTrack::default(), 0.0).is_err());
+        let mut track = translation(Interpolation::Linear);
+        assert!(sample_track(&track, f32::NAN).is_err());
+        assert!(sample_track(&track, f32::INFINITY).is_err());
+        track.values = AnimationValues::Scale(vec![]);
+        assert!(sample_track(&track, 2.0).is_err());
+        track.values = AnimationValues::Rotation(vec![[0.0; 4]; 3]);
+        assert!(sample_track(&track, 2.0).is_err());
+        assert!(sample_track(&translation(Interpolation::CubicSpline), 2.0).is_err());
+    }
+}
