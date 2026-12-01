@@ -490,7 +490,7 @@ impl Resources {
 
     /// Retain component ownership only after all of its assets have been validated.
     pub(crate) fn retain_component_assets(&mut self, component: &dyn std::any::Any) -> Result<()> {
-        if let Some(renderer) = component.downcast_ref::<crate::MeshRenderer>() {
+        if let Some(renderer) = component.downcast_ref::<crate::MeshRendererComponent>() {
             anyhow::ensure!(renderer.mesh.vertex_layout == renderer.material.pipeline_key.required_vertex_layout(),
                 "Material pipeline does not match mesh vertex layout");
             if let Some(id) = renderer.asset_id {
@@ -503,9 +503,9 @@ impl Resources {
             if let Some(id) = renderer.asset_id {
                 self.retain_mesh(id);
             }
-        } else if let Some(pending) = component.downcast_ref::<crate::PendingPrimitiveMesh>() {
+        } else if let Some(pending) = component.downcast_ref::<crate::PendingPrimitiveMeshComponent>() {
             self.retain_material_textures(&pending.material)?;
-        } else if let Some(root) = component.downcast_ref::<crate::GltfModelRoot>() {
+        } else if let Some(root) = component.downcast_ref::<crate::GltfModelRootComponent>() {
             self.retain_gltf_model(root.model_id)?;
         }
         Ok(())

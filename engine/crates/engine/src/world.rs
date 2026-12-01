@@ -1,4 +1,4 @@
-use super::{Component, ComponentPool, EntityId, Name, Registry, Tags};
+use super::{Component, ComponentPool, EntityId, NameComponent, Registry, TagsComponent};
 
 pub type Vec3 = cgmath::Vector3<f32>;
 
@@ -103,7 +103,7 @@ impl World {
 
     pub fn find_by_name(&self, target: &str) -> Option<EntityId> {
         self.registry
-            .get_pool::<Name>()?
+            .get_pool::<NameComponent>()?
             .iter()
             .find(|(_, name)| name.value == target)
             .map(|(entity, _)| entity)
@@ -114,23 +114,23 @@ impl World {
             return false;
         }
 
-        self.add_component(entity, Name::new(name))
+        self.add_component(entity, NameComponent::new(name))
     }
 
     pub fn remove_name(&mut self, entity: EntityId) -> bool {
-        self.remove_component::<Name>(entity).is_some()
+        self.remove_component::<NameComponent>(entity).is_some()
     }
 
     pub fn set_tags<const N: usize>(&mut self, entity: EntityId, tags: [&str; N]) -> bool {
-        self.add_component(entity, Tags::new(tags))
+        self.add_component(entity, TagsComponent::new(tags))
     }
 
     pub fn remove_tags(&mut self, entity: EntityId) -> bool {
-        self.remove_component::<Tags>(entity).is_some()
+        self.remove_component::<TagsComponent>(entity).is_some()
     }
 
     pub fn remove_tag(&mut self, entity: EntityId, tag: &str) -> bool {
-        let Some(tags) = self.get_component_mut::<Tags>(entity) else {
+        let Some(tags) = self.get_component_mut::<TagsComponent>(entity) else {
             return false;
         };
 
@@ -139,7 +139,7 @@ impl World {
 
     pub fn find_by_tag(&self, target: &str) -> Vec<EntityId> {
         self.registry
-            .get_pool::<Tags>()
+            .get_pool::<TagsComponent>()
             .map(|pool| {
                 pool.iter()
                     .filter(|(_, tags)| tags.contains(target))
@@ -151,7 +151,7 @@ impl World {
 
     pub fn get_all_named_entities(&self) -> Vec<(String, EntityId)> {
         let mut entries = Vec::new();
-        if let Some(pool) = self.registry.get_pool::<Name>() {
+        if let Some(pool) = self.registry.get_pool::<NameComponent>() {
             for (entity, entity_name) in pool.iter() {
                 entries.push((entity_name.value.clone(), entity))
             }
@@ -163,7 +163,7 @@ impl World {
     pub fn get_all_taged_entities(&self) -> Vec<(String, EntityId)> {
         let mut entries = Vec::new();
 
-        if let Some(pool) = self.registry.get_pool::<Tags>() {
+        if let Some(pool) = self.registry.get_pool::<TagsComponent>() {
             for (entity, entity_tags) in pool.iter() {
                 for tag in &entity_tags.values {
                     entries.push((tag.clone(), entity));

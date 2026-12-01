@@ -1,3 +1,4 @@
+use kani_volcano_engine::TransformComponent;
 use super::{ChangeSceneCommand, ChangeMsaaCommand};
 use anyhow::Result;
 use cgmath::{Vector2, Vector3, vec2, vec3};
@@ -5,7 +6,7 @@ use kani_volcano_engine::prelude::*;
 use kani_volcano_engine::{AssetApi, ObjectApi};
 use kani_volcano_engine::{
     CameraSystem, CreatePrimitiveCommand, DebugMonitor, DespawnLastCommand, RotatorSystem, SceneId,
-    SceneOwned, SpawnPrimitiveCommand, SpawnVikingRoomCommand, UpdatePrimitiveMeshesCommand,
+    SceneOwnedComponent, SpawnPrimitiveCommand, SpawnVikingRoomCommand, UpdatePrimitiveMeshesCommand,
 };
 use winit::keyboard::KeyCode;
 
@@ -52,10 +53,10 @@ impl Default for Basic3dScene {
 impl Basic3dScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
-        context.add_component(camera, Transform::default())?;
+        context.add_component(camera, TransformComponent { transform: Transform::default() })?;
         context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 up: vec3(0.0, 0.0, 1.0),
                 // A valid initial direction is needed before CameraSystem's first update.
                 target: vec3(-1.0, 0.0, 0.0),
@@ -650,7 +651,7 @@ impl Command for CreateTriangleCommand {
         )?;
         context.add_component(
             triangle,
-            SceneOwned {
+            SceneOwnedComponent {
                 scene_id: self.scene_id,
             },
         )?;

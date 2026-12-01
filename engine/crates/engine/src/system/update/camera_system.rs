@@ -1,11 +1,11 @@
+use crate::TransformComponent;
 use anyhow::Result;
 use cgmath::{InnerSpace, vec3};
-use kani_volcano_math::Transform;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::{UpdateContext, UpdateSystem};
-use crate::{Camera, EntityApi, InputApi, TimeApi};
+use crate::{CameraComponent, EntityApi, InputApi, TimeApi};
 
 #[derive(Clone, Debug)]
 pub struct CameraSystem;
@@ -24,7 +24,7 @@ impl CameraSystem {
         let move_up = context.key_down(KeyCode::ArrowUp);
         let move_down = context.key_down(KeyCode::ArrowDown);
 
-        if let Some((_, transform, camera)) = context.query2_mut_mut::<Transform, Camera>().next() {
+        if let Some((_, transform, camera)) = context.query2_mut_mut::<TransformComponent, CameraComponent>().next() {
             if right_mouse_down {
                 camera.yaw -= mouse_delta.x * mouse_sensitivity;
                 camera.pitch -= mouse_delta.y * mouse_sensitivity;
@@ -39,25 +39,25 @@ impl CameraSystem {
             let left = up.cross(direction).normalize();
 
             if move_forward {
-                transform.position += direction * move_speed * delta_time;
+                transform.transform.position += direction * move_speed * delta_time;
             }
             if move_backward {
-                transform.position -= direction * move_speed * delta_time;
+                transform.transform.position -= direction * move_speed * delta_time;
             }
             if move_left {
-                transform.position += left * move_speed * delta_time;
+                transform.transform.position += left * move_speed * delta_time;
             }
             if move_right {
-                transform.position -= left * move_speed * delta_time;
+                transform.transform.position -= left * move_speed * delta_time;
             }
             if move_up {
-                transform.position += up * move_speed * delta_time;
+                transform.transform.position += up * move_speed * delta_time;
             }
             if move_down {
-                transform.position -= up * move_speed * delta_time;
+                transform.transform.position -= up * move_speed * delta_time;
             }
 
-            camera.target = transform.position + direction;
+            camera.target = transform.transform.position + direction;
         }
 
         Ok(())
@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn invalid_view_basis_is_rejected() {
-        let mut camera = Camera {
+        let mut camera = CameraComponent {
             target: vec3(1.0, 0.0, 0.0), up: vec3(0.0, 0.0, 2.0),
             fov_y: 60.0, near: 0.1, far: 100.0, yaw: 0.0, pitch: 0.0,
         };

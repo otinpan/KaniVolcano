@@ -1,3 +1,4 @@
+use crate::TransformComponent;
 use anyhow::{Result, anyhow, bail, Context, ensure};
 use cgmath::{vec3, InnerSpace, Matrix3, Matrix4, Quaternion};
 use kani_volcano_animation::NodeTransform as ModelNodeTransform;
@@ -5,11 +6,11 @@ use kani_volcano_math::Transform;
 use renderer_vulkan::PipelineKey;
 
 use crate::{
-    AssetApi, EntityApi, EntityId, Material, MeshAssetId, MeshRenderer, PrimitiveShape, Visibility,
-    DrawOrder, GltfModelAssetId, GltfModelRoot, ParentComponent, NodeTransform,
+    AssetApi, EntityApi, EntityId, Material, MeshAssetId, MeshRendererComponent, PrimitiveShape, VisibilityComponent,
+    DrawOrderComponent, GltfModelAssetId, GltfModelRootComponent, ParentComponent, NodeTransformComponent,
 };
 use crate::{
-    Text, TextPipeline,
+    TextComponent, TextPipeline,
 };
 
 
@@ -51,7 +52,7 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
                     },
                 };
                 let handle = resources.get_mesh_handle(id).context("Mesh asset not found")?;
-                primitives.push(MeshRenderer::new(handle, material)?.with_asset_id(id));
+                primitives.push(MeshRendererComponent::new(handle, material)?.with_asset_id(id));
             }
         }
         // Use NodeTransform, because gltf model nodes use quaternion rotation, not to convert every time.
@@ -66,9 +67,9 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
         let primitive = api.spawn();
         created.push(primitive);
         api.add_component(primitive, ParentComponent::new(entity))?;
-        api.add_component(primitive, Transform::default())?;
+        api.add_component(primitive, TransformComponent { transform: Transform::default() })?;
         api.add_component(primitive, renderer)?;
-        api.add_component(primitive, Visibility::default())?;
+        api.add_component(primitive, VisibilityComponent::default())?;
     }
     for child in children {
         spawn_gltf_node(api, model_id, child, entity, material_override, created, nodes)?;
@@ -76,7 +77,7 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
     Ok(())
 }
 
-fn convert_node_transform(source: &ModelNodeTransform) -> Result<NodeTransform> {
+fn convert_node_transform(source: &ModelNodeTransform) -> Result<NodeTransformComponent> {
     let (position, scale, rotation, expected) = match source {
         ModelNodeTransform::Trs {
             translation,
@@ -113,7 +114,7 @@ fn convert_node_transform(source: &ModelNodeTransform) -> Result<NodeTransform> 
             (matrix.w.truncate(), scale, rotation, matrix)
         }
     };
-    let result = NodeTransform {
+    let result = NodeTransformComponent {
         translation: position,
         scale,
         rotation,
@@ -141,20 +142,20 @@ pub trait ObjectApi: EntityApi + AssetApi {
     fn set_material(&mut self, entity: EntityId, material: Material) -> Result<()> {
         anyhow::ensure!(self.is_entity_registered(entity), "entity not found: {entity:?}");
 
-        if let Some(renderer) = self.get_component::<MeshRenderer>(entity) {
+        if let Some(renderer) = self.get_component::<MeshRendererComponent>(entity) {
             anyhow::ensure!(
                 renderer.mesh.vertex_layout == material.pipeline_key.required_vertex_layout(),
                 "Material pipeline {:?} does not match mesh vertex layout {:?}.",
                 material.pipeline_key,
                 renderer.mesh.vertex_layout
             );
-        } else if !self.has_component::<crate::PendingPrimitiveMesh>(entity) {
-            bail!("entity {entity:?} has no MeshRenderer or PendingPrimitiveMesh");
+        } else if !self.has_component::<crate::PendingPrimitiveMeshComponent>(entity) {
+            bail!("entity {entity:?} has no MeshRendererComponent or PendingPrimitiveMeshComponent");
         }
 
         let old_materials = [
-            self.get_component::<MeshRenderer>(entity).map(|renderer| renderer.material),
-            self.get_component::<crate::PendingPrimitiveMesh>(entity).map(|pending| pending.material),
+            self.get_component::<MeshRendererComponent>(entity).map(|renderer| renderer.material),
+            self.get_component::<crate::PendingPrimitiveMeshComponent>(entity).map(|pending| pending.material),
         ].map(|old| old.filter(|old| *old != material));
         let count = old_materials.iter().flatten().count();
         if count == 0 { return Ok(()); }
@@ -175,10 +176,10 @@ pub trait ObjectApi: EntityApi + AssetApi {
         }
 
         if old_materials[0].is_some() {
-            self.world_mut().get_component_mut::<MeshRenderer>(entity).unwrap().material = material;
+            self.world_mut().get_component_mut::<MeshRendererComponent>(entity).unwrap().material = material;
         }
         if old_materials[1].is_some() {
-            self.world_mut().get_component_mut::<crate::PendingPrimitiveMesh>(entity).unwrap().material = material;
+            self.world_mut().get_component_mut::<crate::PendingPrimitiveMeshComponent>(entity).unwrap().material = material;
         }
         for old in old_materials.into_iter().flatten() {
             for texture in AssetApi::resources_mut(self).release_material_textures(&old) {
@@ -200,14 +201,14 @@ pub trait ObjectApi: EntityApi + AssetApi {
             .get_mesh_handle(asset_id)
             .ok_or_else(|| anyhow!("mesh asset not found: {asset_id:?}"))?;
 
-        let mesh_renderer = MeshRenderer::new(mesh, material)?.with_asset_id(asset_id);
+        let mesh_renderer = MeshRendererComponent::new(mesh, material)?.with_asset_id(asset_id);
         let entity = self.spawn();
         if let Err(error) = self.add_component(entity, mesh_renderer) {
             self.world_mut().despawn(entity);
             return Err(error);
         }
-        self.add_component(entity, transform)?;
-        self.add_component(entity, Visibility::default())?;
+        self.add_component(entity, TransformComponent { transform: transform })?;
+        self.add_component(entity, VisibilityComponent::default())?;
         self.set_tags(entity, ["Model", model_name]);
 
         Ok(entity)
@@ -232,19 +233,19 @@ pub trait ObjectApi: EntityApi + AssetApi {
             (roots, vec![None; asset.source.nodes.len()])
         };
         let root = self.spawn();
-        self.add_component(root, transform)?;
+        self.add_component(root, TransformComponent { transform: transform })?;
         let mut created = vec![root];
         let result = (|| {
             for node in roots {
                 spawn_gltf_node(self, asset_id, node, root, material, &mut created, &mut nodes)?;
             }
             // Commit model ownership last so failed spawns keep the loaded asset available.
-            self.add_component(root, GltfModelRoot::new(asset_id, nodes))?;
+            self.add_component(root, GltfModelRootComponent::new(asset_id, nodes))?;
             Ok(())
         })();
         if let Err(error) = result {
             for entity in created.into_iter().rev() {
-                self.remove_component::<MeshRenderer>(entity);
+                self.remove_component::<MeshRendererComponent>(entity);
                 self.world_mut().despawn(entity);
             }
             return Err(error);
@@ -282,7 +283,7 @@ pub trait ObjectApi: EntityApi + AssetApi {
 
         let entity = self.spawn();
 
-        self.add_component(entity, Text {
+        self.add_component(entity, TextComponent {
             content: text.to_string(),
             font,
             font_size,
@@ -298,8 +299,8 @@ pub trait ObjectApi: EntityApi + AssetApi {
             scale: vec3(scale.x,scale.y,0.0),
         };
 
-        self.add_component(entity, transform)?;
-        self.add_component(entity, Visibility::default())?;
+        self.add_component(entity, TransformComponent { transform: transform })?;
+        self.add_component(entity, VisibilityComponent::default())?;
 
         Ok(entity)
     }
@@ -333,7 +334,7 @@ pub trait ObjectApi: EntityApi + AssetApi {
 
         let entity=self.spawn();
 
-        self.add_component(entity, Text{
+        self.add_component(entity, TextComponent{
             content: text.to_string(),
             font,
             font_size,
@@ -349,8 +350,8 @@ pub trait ObjectApi: EntityApi + AssetApi {
             scale: scale,
         };
 
-        self.add_component(entity,transform)?;
-        self.add_component(entity,Visibility::default())?;
+        self.add_component(entity, TransformComponent { transform: transform })?;
+        self.add_component(entity,VisibilityComponent::default())?;
 
         Ok(entity)
     }
@@ -711,7 +712,7 @@ pub trait ObjectApi: EntityApi + AssetApi {
     }
 
     fn set_draw_order(&mut self, entity: EntityId, order: i32) -> Result<()> {
-        self.add_component(entity, DrawOrder(order))?;
+        self.add_component(entity, DrawOrderComponent(order))?;
         Ok(())
     }
 }
@@ -742,7 +743,7 @@ mod tests {
     fn node_conversion_preserves_quaternion_trs_and_rejects_shear() {
         use cgmath::{Rotation3, Deg};
         let rotation = Quaternion::from_angle_y(Deg(90.0));
-        let expected = NodeTransform {
+        let expected = NodeTransformComponent {
             translation: vec3(1.0, 2.0, 3.0), rotation, scale: vec3(-2.0, 3.0, 4.0),
         };
         let source = ModelNodeTransform::Trs {
@@ -756,7 +757,7 @@ mod tests {
             assert!(actual.iter().flatten().zip(matrix.iter().flatten())
                 .all(|(a, b)| (a - b).abs() < 1.0e-4));
         }
-        let mut shear: [[f32; 4]; 4] = NodeTransform::default().matrix().into();
+        let mut shear: [[f32; 4]; 4] = NodeTransformComponent::default().matrix().into();
         shear[1][0] = 0.5;
         assert!(convert_node_transform(&ModelNodeTransform::Matrix(shear)).is_err());
         assert!(convert_node_transform(&ModelNodeTransform::Trs {
@@ -776,17 +777,17 @@ mod tests {
                     emissive_texture: Some(old_texture), ..Material::default() };
                 let entity = context.spawn();
                 if pending {
-                    context.add_component(entity, crate::PendingPrimitiveMesh {
+                    context.add_component(entity, crate::PendingPrimitiveMeshComponent {
                         shape: PrimitiveShape::Sphere { radius: 1.0, rings: 8, segments: 8,
                             color: old.base_color.truncate() },
                         material: old, auto_release: true,
                     }).unwrap();
                 } else {
-                    context.add_component(entity, MeshRenderer::new(MeshHandle::new(0, VertexLayout::Lit3D), old).unwrap()).unwrap();
+                    context.add_component(entity, MeshRendererComponent::new(MeshHandle::new(0, VertexLayout::Lit3D), old).unwrap()).unwrap();
                 }
                 let current = |context: &SceneContext<'_>| {
-                    if pending { context.get_component::<crate::PendingPrimitiveMesh>(entity).unwrap().material }
-                    else { context.get_component::<MeshRenderer>(entity).unwrap().material }
+                    if pending { context.get_component::<crate::PendingPrimitiveMeshComponent>(entity).unwrap().material }
+                    else { context.get_component::<MeshRendererComponent>(entity).unwrap().material }
                 };
                 let new = Material { emissive_texture: Some(new_texture), normal_texture: Some(shared), ..old };
                 let invalid = Material { occlusion_texture: Some(TextureAssetId(99)), ..new };
@@ -822,10 +823,10 @@ mod tests {
             let resources = AssetApi::resources(context);
             assert_eq!(resources.mesh_assets().find(|(id, _)| *id == mesh).unwrap().1.ref_count, 0);
             assert_eq!(texture_count(context, texture), 0);
-            assert_eq!(context.query1::<MeshRenderer>().count(), 0);
+            assert_eq!(context.query1::<MeshRendererComponent>().count(), 0);
             context.spawn_model("model", Transform::default(), material).unwrap();
             assert_eq!(texture_count(context, texture), 1);
-            assert_eq!(context.query1::<MeshRenderer>().count(), 1);
+            assert_eq!(context.query1::<MeshRendererComponent>().count(), 1);
         });
     }
 
@@ -854,30 +855,30 @@ mod tests {
             let invalid = Material { normal_texture: Some(TextureAssetId(99)), ..material };
             assert!(context.spawn_gltf_model("model", Transform::default(), Some(invalid)).is_err());
             assert_eq!(texture_count(context, texture), 1);
-            assert_eq!(context.query1::<MeshRenderer>().count(), 0);
+            assert_eq!(context.query1::<MeshRendererComponent>().count(), 0);
             assert_eq!(AssetApi::resources(context).gltf_model_asset(model).unwrap().ref_count, 0);
             let first = context.spawn_gltf_model("model", Transform::default(), None).unwrap();
             assert_eq!(texture_count(context, texture), 3);
             let second = context.spawn_gltf_model("model", Transform::default(), Some(material)).unwrap();
             assert_eq!(texture_count(context, texture), 5);
             for root in [first, second] {
-                let nodes = &context.get_component::<GltfModelRoot>(root).unwrap().nodes;
+                let nodes = &context.get_component::<GltfModelRootComponent>(root).unwrap().nodes;
                 assert_eq!(nodes.len(), 3);
                 assert_eq!(nodes[1], None);
                 let parent = nodes[0].unwrap();
                 let child = nodes[2].unwrap();
-                assert!(context.has_component::<Transform>(root));
-                assert!(context.has_component::<NodeTransform>(parent));
-                assert!(context.has_component::<NodeTransform>(child));
-                assert!(!context.has_component::<Transform>(parent));
+                assert!(context.has_component::<TransformComponent>(root));
+                assert!(context.has_component::<NodeTransformComponent>(parent));
+                assert!(context.has_component::<NodeTransformComponent>(child));
+                assert!(!context.has_component::<TransformComponent>(parent));
                 assert_eq!(context.get_component::<ParentComponent>(parent).unwrap().parent, root);
                 assert_eq!(context.get_component::<ParentComponent>(child).unwrap().parent, parent);
-                assert!(!context.has_component::<MeshRenderer>(parent));
-                assert_eq!(context.query2::<ParentComponent, MeshRenderer>()
+                assert!(!context.has_component::<MeshRendererComponent>(parent));
+                assert_eq!(context.query2::<ParentComponent, MeshRendererComponent>()
                     .filter(|(_, link, _)| link.parent == parent).count(), 2);
             }
-            assert_ne!(context.get_component::<GltfModelRoot>(first).unwrap().nodes[0],
-                context.get_component::<GltfModelRoot>(second).unwrap().nodes[0]);
+            assert_ne!(context.get_component::<GltfModelRootComponent>(first).unwrap().nodes[0],
+                context.get_component::<GltfModelRootComponent>(second).unwrap().nodes[0]);
         });
     }
 

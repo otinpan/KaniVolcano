@@ -4,7 +4,7 @@ use kani_volcano_math::Transform;
 use renderer_vulkan::PipelineKey;
 
 use super::{Command, CommandContext};
-use crate::{Material, MeshRenderer, Rotator};
+use crate::{Material, MeshRendererComponent, RotatorComponent};
 
 use crate::{AssetApi, EntityApi, ObjectApi};
 
@@ -46,7 +46,7 @@ impl Command for SpawnVikingRoomCommand {
             .iter()
             .filter(|entity| {
                 context
-                    .get_component::<MeshRenderer>(**entity)
+                    .get_component::<MeshRendererComponent>(**entity)
                     .is_some_and(|mesh_renderer| {
                         mesh_renderer
                             .asset_id
@@ -80,7 +80,7 @@ impl Command for SpawnVikingRoomCommand {
             )?;
             context.add_component(
                 entity,
-                Rotator {
+                RotatorComponent {
                     speed: vec3(20.0, 0.0, 0.0),
                 },
             )?;

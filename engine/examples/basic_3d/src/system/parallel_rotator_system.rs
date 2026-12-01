@@ -1,6 +1,6 @@
+use kani_volcano_engine::TransformComponent;
 use anyhow::Result;
-use kani_volcano_engine::{EntityApi, JobApi, Rotator, TimeApi, UpdateContext, UpdateSystem};
-use kani_volcano_math::Transform;
+use kani_volcano_engine::{EntityApi, JobApi, RotatorComponent, TimeApi, UpdateContext, UpdateSystem};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -15,7 +15,7 @@ impl UpdateSystem for ParallelRotatorSystem {
         let jobs = context.job_system()?;
         let dt = context.delta_seconds();
 
-        let mut entries: Vec<_> = context.query2_mut::<Transform, Rotator>().collect();
+        let mut entries: Vec<_> = context.query2_mut::<TransformComponent, RotatorComponent>().collect();
 
         unsafe {
             jobs.scope(|scope| -> Result<()> {
@@ -24,7 +24,7 @@ impl UpdateSystem for ParallelRotatorSystem {
                 for chunk in entries.chunks_mut(256) {
                     scope.spawn(&group, "rotate_chunk", move || {
                         for (_, transform, rotator) in chunk {
-                            transform.rotate(rotator.speed * dt);
+                            transform.transform.rotate(rotator.speed * dt);
                         }
                     })?;
                 }

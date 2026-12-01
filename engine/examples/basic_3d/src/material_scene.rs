@@ -1,3 +1,4 @@
+use kani_volcano_engine::TransformComponent;
 use anyhow::Result;
 use cgmath::{vec2, vec3};
 use kani_volcano_engine::prelude::*;
@@ -46,11 +47,11 @@ impl Scene for MaterialScene {
 impl MaterialScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let entity = context.spawn();
-        context.add_component(entity, Transform {
+        context.add_component(entity, TransformComponent { transform: Transform {
             position: vec3(4.0, 0.0, 1.0),
             ..Transform::default()
-        })?;
-        context.add_component(entity, Camera {
+        } })?;
+        context.add_component(entity, CameraComponent {
             up: vec3(0.0, 0.0, 1.0),
             target: vec3(-5.0, 0.0, 1.0),
             fov_y: 55.0,

@@ -1,7 +1,8 @@
+use crate::TransformComponent;
 use super::{UpdateContext, UpdateSystem};
 use crate::{
     AssetApi, EntityApi, EntityId, FontAssetId, JobApi, JobRunSegment, Material, MeshAssetId,
-    MeshRenderer, ObjectApi, SceneId, SceneOwned, Text, TextPipeline, Visibility,
+    MeshRendererComponent, ObjectApi, SceneId, SceneOwnedComponent, TextComponent, TextPipeline, VisibilityComponent,
 };
 use anyhow::{Result, ensure};
 use cgmath::{vec2, vec3};
@@ -82,7 +83,7 @@ impl ThreadProfilerSystem {
     fn tag(context: &mut UpdateContext<'_>, id: EntityId, scene_id: Option<SceneId>) {
         context.set_tags(id, ["ThreadProfiler"]);
         if let Some(scene_id) = scene_id {
-            context.add_component(id, SceneOwned { scene_id }).expect("profiler entity exists");
+            context.add_component(id, SceneOwnedComponent { scene_id }).expect("profiler entity exists");
         }
     }
 
@@ -116,10 +117,10 @@ impl ThreadProfilerSystem {
     ) -> Result<()> {
         let existing = pool.get(*used).copied().filter(|id| {
             context
-                .get_component::<MeshRenderer>(*id)
+                .get_component::<MeshRendererComponent>(*id)
                 .is_some_and(|renderer| renderer.asset_id == Some(mesh))
-                && context.has_component::<Transform>(*id)
-                && context.has_component::<Visibility>(*id)
+                && context.has_component::<TransformComponent>(*id)
+                && context.has_component::<VisibilityComponent>(*id)
         });
         let id = if let Some(id) = existing {
             id
@@ -136,19 +137,19 @@ impl ThreadProfilerSystem {
             id
         };
         // Ui2D uses position.yz and scale.yz; its vertex shader ignores rotation.
-        *context.get_component_mut::<Transform>(id).unwrap() = Transform {
+        context.get_component_mut::<TransformComponent>(id).unwrap().transform = Transform {
             position: vec3(0.0, center.x, center.y),
             scale: vec3(1.0, size.x, size.y),
             ..Transform::default()
         };
         let mut material = context
-            .get_component::<MeshRenderer>(id)
+            .get_component::<MeshRendererComponent>(id)
             .unwrap()
             .material;
         material.base_color = color.extend(material.base_color.w);
         context.set_material(id, material)?;
         context
-            .get_component_mut::<Visibility>(id)
+            .get_component_mut::<VisibilityComponent>(id)
             .unwrap()
             .is_visible = true;
         *used += 1;
@@ -166,9 +167,9 @@ impl ThreadProfilerSystem {
         font_size: f32,
     ) {
         let id = if let Some(id) = self.labels.get(*used).copied().filter(|id| {
-            context.has_component::<Text>(*id)
-                && context.has_component::<Transform>(*id)
-                && context.has_component::<Visibility>(*id)
+            context.has_component::<TextComponent>(*id)
+                && context.has_component::<TransformComponent>(*id)
+                && context.has_component::<VisibilityComponent>(*id)
         }) {
             id
         } else {
@@ -177,11 +178,11 @@ impl ThreadProfilerSystem {
             }
             let id = context.spawn();
             Self::tag(context, id, self.scene_id);
-            context.add_component(id, Transform::default()).expect("profiler entity exists");
-            context.add_component(id, Visibility::default()).expect("profiler entity exists");
+            context.add_component(id, TransformComponent { transform: Transform::default() }).expect("profiler entity exists");
+            context.add_component(id, VisibilityComponent::default()).expect("profiler entity exists");
             context.add_component(
                 id,
-                Text {
+                TextComponent {
                     content: String::new(),
                     font,
                     font_size,
@@ -198,7 +199,7 @@ impl ThreadProfilerSystem {
             }
             id
         };
-        let text = context.get_component_mut::<Text>(id).unwrap();
+        let text = context.get_component_mut::<TextComponent>(id).unwrap();
         if text.content != content {
             text.content = content;
         }
@@ -206,9 +207,9 @@ impl ThreadProfilerSystem {
         text.font_size = font_size;
         text.line_height = font_size;
         // TextUi2D anchors use XY, with positive Y downward (unlike Ui2D rectangles).
-        context.get_component_mut::<Transform>(id).unwrap().position = vec3(x, -y, 0.0);
+        context.get_component_mut::<TransformComponent>(id).unwrap().transform.position = vec3(x, -y, 0.0);
         context
-            .get_component_mut::<Visibility>(id)
+            .get_component_mut::<VisibilityComponent>(id)
             .unwrap()
             .is_visible = true;
         *used += 1;
@@ -216,7 +217,7 @@ impl ThreadProfilerSystem {
 
     fn hide_unused(context: &mut UpdateContext<'_>, pool: &[EntityId], used: usize) {
         for &id in &pool[used..] {
-            if let Some(visibility) = context.get_component_mut::<Visibility>(id) {
+            if let Some(visibility) = context.get_component_mut::<VisibilityComponent>(id) {
                 visibility.is_visible = false;
             }
         }
@@ -475,7 +476,7 @@ mod tests {
             assert_eq!(system.rectangles.len(), 3); // Two rows and one active bar.
             assert!(system.labels.is_empty()); // No font dependency.
             assert!(system.rectangles.iter().chain(&system.lines).all(|id| {
-                context.get_component::<SceneOwned>(*id).unwrap().scene_id == SceneId(42)
+                context.get_component::<SceneOwnedComponent>(*id).unwrap().scene_id == SceneId(42)
             }));
 
             system.update(context).unwrap();
@@ -489,7 +490,7 @@ mod tests {
                     .rectangles
                     .iter()
                     .filter(|id| context
-                        .get_component::<Visibility>(**id)
+                        .get_component::<VisibilityComponent>(**id)
                         .unwrap()
                         .is_visible)
                     .count(),

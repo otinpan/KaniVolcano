@@ -1,15 +1,15 @@
 use crate::{
-    Component, ComponentPool, EntityId, MeshRenderer, RenderCommandQueue, Resources, World,
-    MeshAssetId, GltfModelRoot, ParentComponent, PendingPrimitiveMesh,
+    Component, ComponentPool, EntityId, MeshRendererComponent, RenderCommandQueue, Resources, World,
+    MeshAssetId, GltfModelRootComponent, ParentComponent, PendingPrimitiveMeshComponent,
 };
 use std::collections::{HashMap, HashSet};
 use std::any::{Any, TypeId};
 
 fn owns_assets<T: Component>() -> bool {
     let type_id = TypeId::of::<T>();
-    type_id == TypeId::of::<MeshRenderer>()
-        || type_id == TypeId::of::<PendingPrimitiveMesh>()
-        || type_id == TypeId::of::<GltfModelRoot>()
+    type_id == TypeId::of::<MeshRendererComponent>()
+        || type_id == TypeId::of::<PendingPrimitiveMeshComponent>()
+        || type_id == TypeId::of::<GltfModelRootComponent>()
 }
 
 pub trait EntityApi {
@@ -48,9 +48,9 @@ pub trait EntityApi {
         }
         // Descendants release their mesh references before the model's ownership reference.
         for current in order.into_iter().rev() {
-            self.remove_component::<MeshRenderer>(current);
-            self.remove_component::<PendingPrimitiveMesh>(current);
-            self.remove_component::<GltfModelRoot>(current);
+            self.remove_component::<MeshRendererComponent>(current);
+            self.remove_component::<PendingPrimitiveMeshComponent>(current);
+            self.remove_component::<GltfModelRootComponent>(current);
             self.world_mut().despawn(current);
         }
         true
@@ -93,7 +93,7 @@ pub trait EntityApi {
             return false;
         };
         let component = &component as &dyn Any;
-        let material = if let Some(renderer) = component.downcast_ref::<MeshRenderer>() {
+        let material = if let Some(renderer) = component.downcast_ref::<MeshRendererComponent>() {
             if let Some(id) = renderer.asset_id {
                 if let Some(mesh) = self.resources_mut().release_mesh(id) {
                     self.render_commands_mut().destroy_mesh(mesh);
@@ -101,14 +101,14 @@ pub trait EntityApi {
             }
             Some(&renderer.material)
         } else {
-            component.downcast_ref::<PendingPrimitiveMesh>().map(|pending| &pending.material)
+            component.downcast_ref::<PendingPrimitiveMeshComponent>().map(|pending| &pending.material)
         };
         if let Some(material) = material {
             for texture in self.resources_mut().release_material_textures(material) {
                 self.render_commands_mut().destroy_texture(texture);
             }
         }
-        if let Some(root) = component.downcast_ref::<GltfModelRoot>() {
+        if let Some(root) = component.downcast_ref::<GltfModelRootComponent>() {
             let released = self.resources_mut().release_gltf_model(root.model_id);
             for mesh in released.meshes {
                 self.render_commands_mut().destroy_mesh(mesh);
@@ -236,7 +236,7 @@ pub trait EntityApi {
 
 
     fn mesh_asset_id(&self, entity: EntityId) -> Option<MeshAssetId> {
-        self.get_component::<MeshRenderer>(entity)
+        self.get_component::<MeshRendererComponent>(entity)
             .and_then(|renderer| renderer.asset_id)
     }
 
@@ -281,8 +281,8 @@ mod tests {
         }
     }
 
-    fn mesh_renderer(asset_id: Option<MeshAssetId>) -> MeshRenderer {
-        MeshRenderer {
+    fn mesh_renderer(asset_id: Option<MeshAssetId>) -> MeshRendererComponent {
+        MeshRendererComponent {
             mesh: MeshHandle::new(0, VertexLayout::Lit3D),
             asset_id,
             material: Material::default(),
@@ -296,31 +296,31 @@ mod tests {
             let entity = context.spawn();
             // Populate raw storage to ensure rejection is not just a missing pool/entity.
             context.world.add_component(entity, component);
-            context.add_component(entity, crate::Visibility::default()).unwrap();
+            context.add_component(entity, crate::VisibilityComponent::default()).unwrap();
             assert!(context.get_component::<T>(entity).is_some());
             assert!(context.get_component_pool::<T>().is_some());
             assert_eq!(context.query1::<T>().count(), 1);
             assert!(context.get_component_mut::<T>(entity).is_none());
             assert!(context.get_component_pool_mut::<T>().is_none());
             assert_eq!(context.query1_mut::<T>().count(), 0);
-            assert_eq!(context.query2_mut::<T, crate::Visibility>().count(), 0);
-            assert_eq!(context.query2_mut_mut::<T, crate::Visibility>().count(), 0);
-            assert_eq!(context.query2_mut_mut::<crate::Visibility, T>().count(), 0);
-            for (_, visibility, _) in context.query2_mut::<crate::Visibility, T>() {
+            assert_eq!(context.query2_mut::<T, crate::VisibilityComponent>().count(), 0);
+            assert_eq!(context.query2_mut_mut::<T, crate::VisibilityComponent>().count(), 0);
+            assert_eq!(context.query2_mut_mut::<crate::VisibilityComponent, T>().count(), 0);
+            for (_, visibility, _) in context.query2_mut::<crate::VisibilityComponent, T>() {
                 visibility.is_visible = false;
             }
-            assert!(!context.get_component::<crate::Visibility>(entity).unwrap().is_visible);
-            assert!(context.get_component_mut::<crate::Visibility>(entity).is_some());
-            assert!(context.get_component_pool_mut::<crate::Visibility>().is_some());
-            assert_eq!(context.query1_mut::<crate::Visibility>().count(), 1);
+            assert!(!context.get_component::<crate::VisibilityComponent>(entity).unwrap().is_visible);
+            assert!(context.get_component_mut::<crate::VisibilityComponent>(entity).is_some());
+            assert!(context.get_component_pool_mut::<crate::VisibilityComponent>().is_some());
+            assert_eq!(context.query1_mut::<crate::VisibilityComponent>().count(), 1);
         }
         check(mesh_renderer(None));
-        check(PendingPrimitiveMesh {
+        check(PendingPrimitiveMeshComponent {
             shape: crate::PrimitiveShape::Sphere { radius: 1.0, rings: 8, segments: 8,
                 color: Material::default().base_color.truncate() },
             material: Material::default(), auto_release: true,
         });
-        check(GltfModelRoot::new(crate::GltfModelAssetId(0), vec![]));
+        check(GltfModelRootComponent::new(crate::GltfModelAssetId(0), vec![]));
     }
 
     #[test]
@@ -329,7 +329,7 @@ mod tests {
         let entity = context.spawn();
         let mesh = context.resources.insert_mesh_asset(mesh_renderer(None).mesh, true);
         let texture = context.resources.insert_texture_asset(renderer_vulkan::TextureHandle(1), true);
-        let renderer = MeshRenderer {
+        let renderer = MeshRendererComponent {
             material: Material { base_color_texture: Some(texture), emissive_texture: Some(texture),
                 ..Material::default() },
             ..mesh_renderer(Some(mesh))
@@ -347,13 +347,13 @@ mod tests {
         invalid.mesh = MeshHandle::new(99, VertexLayout::Lit3D);
         assert!(context.add_component(entity, invalid).is_err());
         assert!(context.add_component(EntityId(999), renderer.clone()).is_err());
-        assert_eq!(context.get_component::<MeshRenderer>(entity).unwrap().material, renderer.material);
+        assert_eq!(context.get_component::<MeshRendererComponent>(entity).unwrap().material, renderer.material);
         assert_eq!(context.resources.mesh_assets().next().unwrap().1.ref_count, 1);
         assert_eq!(context.resources.texture_assets().next().unwrap().1.ref_count, 1);
 
         let new_handle = MeshHandle::new(1, VertexLayout::Lit3D);
         let new_mesh = context.resources.insert_mesh_asset(new_handle, true);
-        context.add_component(entity, MeshRenderer::new(new_handle, Material::default()).unwrap()
+        context.add_component(entity, MeshRendererComponent::new(new_handle, Material::default()).unwrap()
             .with_asset_id(new_mesh)).unwrap();
         assert!(context.resources.get_mesh_handle(mesh).is_none());
         assert!(context.resources.get_texture_handle(texture).is_none());
@@ -370,14 +370,14 @@ mod tests {
         let entity = context.spawn();
         let texture = context.resources.insert_texture_asset(renderer_vulkan::TextureHandle(1), true);
         let material = Material { base_color_texture: Some(texture), ..Material::default() };
-        context.add_component(entity, PendingPrimitiveMesh {
+        context.add_component(entity, PendingPrimitiveMeshComponent {
             shape: crate::PrimitiveShape::Sphere { radius: 1.0, rings: 8, segments: 8,
                 color: material.base_color.truncate() },
             material, auto_release: true,
         }).unwrap();
         let mesh = context.resources.insert_mesh_asset(mesh_renderer(None).mesh, true);
-        context.add_component(entity, MeshRenderer { material, ..mesh_renderer(Some(mesh)) }).unwrap();
-        assert!(context.remove_component::<PendingPrimitiveMesh>(entity));
+        context.add_component(entity, MeshRendererComponent { material, ..mesh_renderer(Some(mesh)) }).unwrap();
+        assert!(context.remove_component::<PendingPrimitiveMeshComponent>(entity));
         assert_eq!(context.resources.texture_assets().next().unwrap().1.ref_count, 1);
         assert_eq!(context.resources.mesh_assets().next().unwrap().1.ref_count, 1);
         assert_eq!(context.render_commands.drain().count(), 0);
@@ -398,20 +398,20 @@ mod tests {
             context.resources.retain_material_textures(&material).unwrap();
             let entity = context.spawn();
             if pending {
-                context.add_component(entity, PendingPrimitiveMesh {
+                context.add_component(entity, PendingPrimitiveMeshComponent {
                     shape: crate::PrimitiveShape::Sphere { radius: 1.0, rings: 8, segments: 8,
                         color: material.base_color.truncate() },
                     material, auto_release: true,
                 }).unwrap();
-                assert!(context.remove_component::<PendingPrimitiveMesh>(entity));
-                assert!(!context.remove_component::<PendingPrimitiveMesh>(entity));
+                assert!(context.remove_component::<PendingPrimitiveMeshComponent>(entity));
+                assert!(!context.remove_component::<PendingPrimitiveMeshComponent>(entity));
             } else {
                 let mesh_handle = MeshHandle::new(0, VertexLayout::Lit3D);
                 let mesh = context.resources.insert_mesh_asset(mesh_handle, true);
 
-                context.add_component(entity, MeshRenderer { material, ..mesh_renderer(Some(mesh)) }).unwrap();
-                assert!(context.remove_component::<MeshRenderer>(entity));
-                assert!(!context.remove_component::<MeshRenderer>(entity));
+                context.add_component(entity, MeshRendererComponent { material, ..mesh_renderer(Some(mesh)) }).unwrap();
+                assert!(context.remove_component::<MeshRendererComponent>(entity));
+                assert!(!context.remove_component::<MeshRendererComponent>(entity));
                 assert!(context.resources.get_mesh_handle(mesh).is_none());
                 let commands: Vec<_> = context.render_commands.drain().collect();
                 assert!(matches!(commands.as_slice(),
@@ -429,9 +429,9 @@ mod tests {
     fn removing_regular_components_keeps_entity_alive() {
         let mut context = TestContext::default();
         let entity = context.spawn();
-        context.add_component(entity, crate::Visibility::default()).unwrap();
-        assert!(context.remove_component::<crate::Visibility>(entity));
-        assert!(!context.remove_component::<crate::Visibility>(entity));
+        context.add_component(entity, crate::VisibilityComponent::default()).unwrap();
+        assert!(context.remove_component::<crate::VisibilityComponent>(entity));
+        assert!(!context.remove_component::<crate::VisibilityComponent>(entity));
         assert!(context.is_entity_registered(entity));
         assert_eq!(context.render_commands.drain().count(), 0);
     }
@@ -447,10 +447,10 @@ mod tests {
             let root = context.spawn();
             let child = context.spawn();
             let unrelated = context.spawn();
-            context.add_component(root, MeshRenderer { material, ..mesh_renderer(None) }).unwrap();
-            context.add_component(unrelated, MeshRenderer { material, ..mesh_renderer(None) }).unwrap();
+            context.add_component(root, MeshRendererComponent { material, ..mesh_renderer(None) }).unwrap();
+            context.add_component(unrelated, MeshRendererComponent { material, ..mesh_renderer(None) }).unwrap();
             context.add_component(child, ParentComponent::new(root)).unwrap();
-            context.add_component(child, PendingPrimitiveMesh {
+            context.add_component(child, PendingPrimitiveMeshComponent {
                 shape: crate::PrimitiveShape::Sphere { radius: 1.0, rings: 8, segments: 8,
                     color: material.base_color.truncate() },
                 material,
@@ -490,7 +490,7 @@ mod tests {
             for _ in 0..2 {
                 let root = context.spawn();
                 roots.push(root);
-                context.add_component(root, GltfModelRoot::new(model, vec![])).unwrap();
+                context.add_component(root, GltfModelRootComponent::new(model, vec![])).unwrap();
                 let node = context.spawn();
                 context.add_component(node, ParentComponent::new(root)).unwrap();
                 // Two renderers sharing one mesh must each release their reference.

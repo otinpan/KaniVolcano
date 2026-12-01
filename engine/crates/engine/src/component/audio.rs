@@ -3,13 +3,13 @@ use anyhow::{Result};
 use crate::{AudioAssetId, AudioEmitterId};
 use kani_volcano_audio::{PlaybackSettings};
 
-pub struct AudioSource{
+pub struct AudioSourceComponent{
     pub audio: AudioAssetId,
     pub emitter: Option<AudioEmitterId>,
     pub settings: PlaybackSettings,
 }
 
-impl AudioSource{
+impl AudioSourceComponent{
     pub fn new(
         audio: AudioAssetId,
         emitter: Option<AudioEmitterId>,
@@ -20,4 +20,4 @@ impl AudioSource{
 
 }
 
-impl Component for AudioSource {}
+impl Component for AudioSourceComponent {}

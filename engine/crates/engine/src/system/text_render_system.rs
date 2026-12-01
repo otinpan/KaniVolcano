@@ -1,8 +1,9 @@
+use crate::TransformComponent;
 use std::collections::{HashMap, HashSet};
 use anyhow::Result;
 use renderer_vulkan::{GpuTextMesh, TextRenderItem, PipelineKey};
 use kani_volcano_math::Transform;
-use crate::component::{Text, Visibility, TextPipeline};
+use crate::component::{TextComponent, VisibilityComponent, TextPipeline};
 
 use crate::{EntityId, FontAssetId};
 use super::RenderContext;
@@ -35,13 +36,13 @@ struct TextSnapshot {
 }
 
 fn collect_text_entities(context: &RenderContext<'_>) -> HashSet<EntityId> {
-    context.query1::<Text>().map(|(entity, _)| entity).collect()
+    context.query1::<TextComponent>().map(|(entity, _)| entity).collect()
 }
 
 fn collect_renderable_texts(context: &RenderContext<'_>) -> Vec<TextSnapshot> {
-    context.query2::<Text, Transform>()
+    context.query2::<TextComponent, TransformComponent>()
         .filter(|(entity, _, _)| {
-            context.get_component::<Visibility>(*entity)
+            context.get_component::<VisibilityComponent>(*entity)
                 .is_none_or(|visibility| visibility.is_visible)
         })
         .map(|(entity, text, transform)| TextSnapshot {
@@ -52,7 +53,7 @@ fn collect_renderable_texts(context: &RenderContext<'_>) -> Vec<TextSnapshot> {
                 font_size: text.font_size,
                 line_height: text.line_height,
             },
-            transform: transform.clone(),
+            transform: transform.transform.clone(),
             color: [text.color.x, text.color.y, text.color.z, 1.0],
             alpha: text.alpha,
             text_pipeline: text.text_pipeline,

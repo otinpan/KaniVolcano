@@ -1,9 +1,10 @@
+use crate::TransformComponent;
 use anyhow::{Result, anyhow, bail};
 use cgmath::{InnerSpace, vec2, vec3};
 use kani_volcano_math::Transform;
 use renderer_vulkan::{SourceMesh, SourceTopology, SourceVertex, VertexLayout, VulkanRenderer};
 
-use super::{EntityId, Material, MeshAssetId, MeshRenderer, Resources, Visibility, World};
+use super::{EntityId, Material, MeshAssetId, MeshRendererComponent, Resources, VisibilityComponent, World};
 
 pub type Vec3 = cgmath::Vector3<f32>;
 pub type Vec2 = cgmath::Vector2<f32>;
@@ -616,14 +617,14 @@ pub fn spawn_primitive_from_mesh(
     let mesh = resources
         .get_mesh_handle(asset_id)
         .ok_or_else(|| anyhow!("mesh asset not found: {asset_id:?}"))?;
-    let mesh_renderer = MeshRenderer::new(mesh, material)?;
+    let mesh_renderer = MeshRendererComponent::new(mesh, material)?;
     let mesh_renderer = mesh_renderer.with_asset_id(asset_id);
     resources.retain_component_assets(&mesh_renderer)?;
     let entity = world.spawn();
 
-    let added_transform = world.add_component(entity, transform);
+    let added_transform = world.add_component(entity, TransformComponent { transform: transform });
     let added_mesh_renderer = world.add_component(entity, mesh_renderer);
-    let added_visibility = world.add_component(entity, Visibility::default());
+    let added_visibility = world.add_component(entity, VisibilityComponent::default());
     let added_name = world.set_tags(entity, ["Primitive"]);
 
     if added_transform && added_mesh_renderer && added_visibility && added_name {
@@ -1177,7 +1178,7 @@ mod tests {
         assert!(spawn_primitive_from_mesh(&mut world, &mut resources, mesh, invalid, Transform::default()).is_err());
         assert_eq!(resources.mesh_assets().find(|(id, _)| *id == mesh).unwrap().1.ref_count, 0);
         assert_eq!(resources.texture_assets().find(|(id, _)| *id == texture).unwrap().1.ref_count, 0);
-        assert_eq!(world.query1::<MeshRenderer>().count(), 0);
+        assert_eq!(world.query1::<MeshRendererComponent>().count(), 0);
         spawn_primitive_from_mesh(&mut world, &mut resources, mesh, material, Transform::default()).unwrap();
         assert_eq!(resources.mesh_assets().find(|(id, _)| *id == mesh).unwrap().1.ref_count, 1);
         assert_eq!(resources.texture_assets().find(|(id, _)| *id == texture).unwrap().1.ref_count, 1);
@@ -1201,7 +1202,7 @@ mod tests {
         );
 
         let entity = result.unwrap();
-        assert!(world.has_component::<Visibility>(entity));
+        assert!(world.has_component::<VisibilityComponent>(entity));
     }
 
     #[test]
@@ -1223,7 +1224,7 @@ mod tests {
         );
 
         let entity = result.unwrap();
-        assert!(world.has_component::<Visibility>(entity));
+        assert!(world.has_component::<VisibilityComponent>(entity));
     }
 
     #[test]

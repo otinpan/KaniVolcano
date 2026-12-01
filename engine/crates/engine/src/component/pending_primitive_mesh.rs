@@ -4,10 +4,10 @@ use super::Component;
 use crate::{Material, PrimitiveShape};
 
 #[derive(Clone, Debug)]
-pub struct PendingPrimitiveMesh {
+pub struct PendingPrimitiveMeshComponent {
     pub shape: PrimitiveShape,
     pub material: Material,
     pub auto_release: bool,
 }
 
-impl Component for PendingPrimitiveMesh {}
+impl Component for PendingPrimitiveMeshComponent {}

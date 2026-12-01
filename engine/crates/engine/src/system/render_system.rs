@@ -1,5 +1,5 @@
+use crate::TransformComponent;
 use anyhow::{Result, anyhow};
-use kani_volcano_math::Transform;
 use renderer_vulkan::{
     RenderCamera, RenderItem, SkyboxTextureHandle, VulkanRenderer,
     TextRenderItem, Msaa,
@@ -8,9 +8,9 @@ use renderer_vulkan::{
 use super::render_command::{RenderCommand, RenderCommandQueue};
 use crate::AssetApi;
 use crate::primitive::{PrimitiveMesh, create_primitive_with_layout, update_primitive_mesh};
-use crate::{EntityId, MeshAssetId, Resources, World, GlobalTransform, DrawOrder};
+use crate::{EntityId, MeshAssetId, Resources, World, GlobalTransformComponent, DrawOrderComponent};
 
-use crate::component::{Camera, Component, MeshRenderer, PendingPrimitiveMesh, Visibility};
+use crate::component::{CameraComponent, Component, MeshRendererComponent, PendingPrimitiveMeshComponent, VisibilityComponent};
 
 pub struct RenderContext<'a> {
     world: &'a mut World,
@@ -122,7 +122,7 @@ impl<'a> RenderContext<'a> {
 
     pub(crate) unsafe fn create_primitive_mesh(
         &mut self,
-        pending: PendingPrimitiveMesh,
+        pending: PendingPrimitiveMeshComponent,
     ) -> Result<PrimitiveMesh> {
         let vertex_layout = pending.material.pipeline_key.required_vertex_layout();
 
@@ -180,16 +180,16 @@ impl RenderSystem {
         // render entities whitch have MeshRenderer and Transform
         // if entity have Visibility and it is false, this entity is not be rendered
         let render_items = context
-            .query2::<GlobalTransform, MeshRenderer>()
+            .query2::<GlobalTransformComponent, MeshRendererComponent>()
             .map(|(entity, transform, mesh_renderer)| -> Result<RenderItem> { Ok(RenderItem {
                 mesh_index: mesh_renderer.mesh,
                 matrix: transform.matrix,
                 material: mesh_renderer.material.to_render_material(context.resources())?,
                 is_visible: context
-                    .get_component::<Visibility>(entity)
+                    .get_component::<VisibilityComponent>(entity)
                     .is_none_or(|visibility| visibility.is_visible),
                 draw_order: context
-                    .get_component::<DrawOrder>(entity)
+                    .get_component::<DrawOrderComponent>(entity)
                     .map_or(0, |draw_order| draw_order.0),
             }) })
             .collect::<Result<Vec<_>>>()?;
@@ -198,12 +198,12 @@ impl RenderSystem {
 
         let render_camera =
             context
-                .query2::<Transform, Camera>()
+                .query2::<TransformComponent, CameraComponent>()
                 .next()
                 .map(|(_, transform, camera)| -> Result<RenderCamera> { Ok(RenderCamera {
-                    position: transform.position,
+                    position: transform.transform.position,
                     target: camera.target,
-                    up: camera.view_up(transform.position)?,
+                    up: camera.view_up(transform.transform.position)?,
                     fov_y: camera.fov_y,
                     near: camera.near,
                     far: camera.far,
@@ -251,7 +251,7 @@ impl RenderSystem {
                 }
                 RenderCommand::CreatePrimitiveMesh { entity } => {
                     let Some(pending) = context
-                        .get_component::<PendingPrimitiveMesh>(entity)
+                        .get_component::<PendingPrimitiveMeshComponent>(entity)
                         .cloned()
                     else {
                         continue;
@@ -268,7 +268,7 @@ impl RenderSystem {
                             anyhow!("mesh asset not found: {:?}", primitive_mesh.asset_id)
                         })?;
 
-                    let result = MeshRenderer::new(mesh, pending.material).and_then(|renderer| {
+                    let result = MeshRendererComponent::new(mesh, pending.material).and_then(|renderer| {
                         context.add_component(entity, renderer.with_asset_id(primitive_mesh.asset_id))
                     });
                     if let Err(error) = result {
@@ -278,7 +278,7 @@ impl RenderSystem {
                         return Err(error);
                     }
                     // Retain the renderer first; the pending component still owns its textures.
-                    context.remove_component::<PendingPrimitiveMesh>(entity);
+                    context.remove_component::<PendingPrimitiveMeshComponent>(entity);
                 }
                 RenderCommand::SetSkybox { mesh, texture } => unsafe {
                     context.set_skybox(mesh, texture)?;

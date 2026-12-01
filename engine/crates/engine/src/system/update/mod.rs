@@ -5,6 +5,7 @@
     clippy::too_many_arguments,
     clippy::unnecessary_wraps
 )]
+use crate::TransformComponent;
 use anyhow::Result;
 use cgmath::{Vector2, Vector3};
 
@@ -18,10 +19,10 @@ pub use super::asset_load_command::AssetLoadCommandQueue;
 pub use super::audio_command::AudioCommandQueue;
 pub use super::scene_command::SceneCommandQueue;
 pub use super::time_management::TimeManagementCommandQueue;
-use crate::component::{Material, Visibility};
+use crate::component::{Material, VisibilityComponent};
 use crate::primitive::spawn_primitive_from_mesh;
 use crate::{
-    EntityId, Input, MeshAssetId, PendingPrimitiveMesh, PrimitiveShape, Resources, Time, World,
+    EntityId, Input, MeshAssetId, PendingPrimitiveMeshComponent, PrimitiveShape, Resources, Time, World,
 };
 use kani_volcano_math::Transform;
 use renderer_vulkan::PipelineKey;
@@ -87,14 +88,14 @@ impl<'a> UpdateContext<'a> {
     ) -> Result<EntityId> {
         let entity = self.spawn();
 
-        if let Err(error) = self.add_component(entity, PendingPrimitiveMesh {
+        if let Err(error) = self.add_component(entity, PendingPrimitiveMeshComponent {
             shape, material, auto_release,
         }) {
             self.world_mut().despawn(entity);
             return Err(error);
         }
-        self.add_component(entity, transform)?;
-        self.add_component(entity, Visibility::default())?;
+        self.add_component(entity, TransformComponent { transform: transform })?;
+        self.add_component(entity, VisibilityComponent::default())?;
 
         self.render_commands.create_primitive_mesh(entity);
 

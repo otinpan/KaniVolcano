@@ -1,5 +1,5 @@
 use super::Component;
 #[derive(Clone, Copy, Debug, Default)]
-pub struct DrawOrder(pub i32);
+pub struct DrawOrderComponent(pub i32);
 
-impl Component for DrawOrder {}
+impl Component for DrawOrderComponent {}

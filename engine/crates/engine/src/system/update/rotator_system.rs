@@ -1,9 +1,9 @@
+use crate::TransformComponent;
 use anyhow::Result;
-use kani_volcano_math::Transform;
 use std::time::{Duration, Instant};
 
 use super::{UpdateContext, UpdateSystem};
-use crate::Rotator;
+use crate::RotatorComponent;
 use crate::{EntityApi, TimeApi};
 
 #[derive(Clone, Debug, Default)]
@@ -17,8 +17,8 @@ impl UpdateSystem for RotatorSystem {
         let start = Instant::now();
         let delta_time = context.delta_seconds();
 
-        for (_, transform, rotator) in context.query2_mut::<Transform, Rotator>() {
-            transform.rotate(rotator.speed * delta_time);
+        for (_, transform, rotator) in context.query2_mut::<TransformComponent, RotatorComponent>() {
+            transform.transform.rotate(rotator.speed * delta_time);
         }
 
         self.total_update_time += start.elapsed();

@@ -1,3 +1,4 @@
+use kani_volcano_engine::TransformComponent;
 // Rotation work per job is too small to offset job scheduling, synchronization,
 // and fiber switching overhead. Collecting query results also runs serially,
 // making this implementation slower than RotatorSystem in our measurements.
@@ -64,10 +65,10 @@ impl Scene for ParallelCalculatorScene {
 impl ParallelCalculatorScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
-        context.add_component(camera, Transform::default())?;
+        context.add_component(camera, TransformComponent { transform: Transform::default() })?;
         context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 up: vec3(0.0, 0.0, 1.0),
                 // A valid initial direction is needed before CameraSystem's first update.
                 target: vec3(-1.0, 0.0, 0.0),
@@ -110,7 +111,7 @@ impl ParallelCalculatorScene {
         )?;
 
         self.main_cube = Some(cube);
-        if let Some(visibility) = context.get_component_mut::<Visibility>(cube) {
+        if let Some(visibility) = context.get_component_mut::<VisibilityComponent>(cube) {
             visibility.is_visible = false;
         }
         Ok(())
@@ -120,16 +121,16 @@ impl ParallelCalculatorScene {
         for _ in 0..100_000 {
             let entity = context.spawn();
 
-            context.add_component(entity, Transform::default())?;
+            context.add_component(entity, TransformComponent { transform: Transform::default() })?;
             context.add_component(
                 entity,
-                Rotator {
+                RotatorComponent {
                     speed: vec3(60.0, 0.0, 0.0),
                 },
             )?;
             context.add_component(
                 entity,
-                SceneOwned {
+                SceneOwnedComponent {
                     scene_id: self.scene_id,
                 },
             )?;
@@ -166,14 +167,14 @@ impl ParallelCalculatorScene {
             )?;
             context.add_component(
                 obj,
-                Rotator {
+                RotatorComponent {
                     speed: vec3(rot, 0.0, 0.0),
                 },
             )?;
             context.set_tags(obj, ["rotator"]);
             context.add_component(
                 obj,
-                SceneOwned {
+                SceneOwnedComponent {
                     scene_id: self.scene_id,
                 },
             )?;
@@ -216,7 +217,7 @@ impl ParallelCalculatorScene {
                 1.0,
                 None,
             )?;
-            if let Some(visibility) = context.get_component_mut::<Visibility>(entity) {
+            if let Some(visibility) = context.get_component_mut::<VisibilityComponent>(entity) {
                 visibility.is_visible = false;
             }
             mesh_entities.push(entity);

@@ -1,12 +1,13 @@
-use crate::component::Visibility;
+use crate::TransformComponent;
+use crate::component::VisibilityComponent;
 use crate::primitive::{PrimitiveShape, spawn_primitive_from_mesh};
 use crate::system::{
     AssetApi, Command, EntityApi, InputTrigger, ObjectApi, RenderCommandApi, UpdateContext,
     UpdateSystem, AssetLoadApi, AssetLoadCommandQueue, AudioApi, AudioCommandQueue,
 };
 use crate::{
-    EntityId, Input, Material, MeshAssetId, PendingPrimitiveMesh, RenderCommandQueue, Resources,
-    SceneId, SceneOwned, Scheduler, Time, World,
+    EntityId, Input, Material, MeshAssetId, PendingPrimitiveMeshComponent, RenderCommandQueue, Resources,
+    SceneId, SceneOwnedComponent, Scheduler, Time, World,
 };
 use cgmath::Vector3;
 use renderer_vulkan::PipelineKey;
@@ -74,7 +75,7 @@ impl<'a> SceneContext<'a> {
     pub fn despawn_scene_owned_entities(&mut self) -> usize {
         let scene_id = self.scene_id;
         let entities = self
-            .query1::<SceneOwned>()
+            .query1::<SceneOwnedComponent>()
             .filter_map(|(entity, scene_owned)| {
                 (scene_owned.scene_id == scene_id).then_some(entity)
             })
@@ -89,7 +90,7 @@ impl<'a> SceneContext<'a> {
     // delete_scene_owned let entity be global entity.
     // not released when scene is released
     fn delete_scene_owned(&mut self, entity: EntityId) {
-        self.remove_component::<SceneOwned>(entity);
+        self.remove_component::<SceneOwnedComponent>(entity);
     }
     // bind Command with (key,trigger)
     pub fn bind_input_command<C>(
@@ -143,14 +144,14 @@ impl<'a> SceneContext<'a> {
     ) -> Result<EntityId> {
         let entity = self.spawn();
 
-        if let Err(error) = self.add_component(entity, PendingPrimitiveMesh {
+        if let Err(error) = self.add_component(entity, PendingPrimitiveMeshComponent {
             shape, material, auto_release,
         }) {
             self.world_mut().despawn(entity);
             return Err(error);
         }
-        self.add_component(entity, transform)?;
-        self.add_component(entity, Visibility::default())?;
+        self.add_component(entity, TransformComponent { transform: transform })?;
+        self.add_component(entity, VisibilityComponent::default())?;
 
         self.scheduler.render_commands.create_primitive_mesh(entity);
 
@@ -164,7 +165,7 @@ impl EntityApi for SceneContext<'_> {
         let entity = self.world.spawn();
         self.world.add_component(
             entity,
-            SceneOwned {
+            SceneOwnedComponent {
                 scene_id: self.scene_id,
             },
         );
@@ -280,17 +281,17 @@ mod tests {
             color: material.base_color.truncate() };
         let invalid = Material { normal_texture: Some(crate::TextureAssetId(99)), ..material };
         assert!(context.enqueue_spawn_shape(shape.clone(), Transform::default(), invalid, true).is_err());
-        assert_eq!(context.query1::<PendingPrimitiveMesh>().count(), 0);
+        assert_eq!(context.query1::<PendingPrimitiveMeshComponent>().count(), 0);
         assert_eq!(context.resources.texture_assets().find(|(id, _)| *id == texture).unwrap().1.ref_count, 0);
         let entity = context.enqueue_spawn_shape(shape, Transform::default(), material, true).unwrap();
-        assert!(context.has_component::<PendingPrimitiveMesh>(entity));
-        assert!(!context.has_component::<crate::MeshRenderer>(entity));
+        assert!(context.has_component::<PendingPrimitiveMeshComponent>(entity));
+        assert!(!context.has_component::<crate::MeshRendererComponent>(entity));
         assert_eq!(context.resources.texture_assets().find(|(id, _)| *id == texture).unwrap().1.ref_count, 1);
     }
 
     #[test]
     fn set_material_updates_renderers_and_pending_primitives() {
-        use crate::MeshRenderer;
+        use crate::MeshRendererComponent;
         use renderer_vulkan::{MeshHandle, VertexLayout};
 
         let mut world = World::default();
@@ -310,15 +311,15 @@ mod tests {
 
         let entity = context.spawn();
         let mesh = MeshHandle::new(0, VertexLayout::Lit3D);
-        context.add_component(entity, MeshRenderer::new(mesh, Material::default()).unwrap()).unwrap();
+        context.add_component(entity, MeshRendererComponent::new(mesh, Material::default()).unwrap()).unwrap();
         context.set_material(entity, material).unwrap();
-        let renderer = context.get_component::<MeshRenderer>(entity).unwrap();
+        let renderer = context.get_component::<MeshRendererComponent>(entity).unwrap();
         assert_eq!(renderer.material, material);
         assert_eq!(renderer.mesh, mesh);
 
         let incompatible = Material { pipeline_key: PipelineKey::Mesh3D, ..material };
         assert!(context.set_material(entity, incompatible).is_err());
-        assert_eq!(context.get_component::<MeshRenderer>(entity).unwrap().material, material);
+        assert_eq!(context.get_component::<MeshRendererComponent>(entity).unwrap().material, material);
 
         let pending = context.spawn_shape_with_material(
             PrimitiveShape::Sphere {
@@ -328,8 +329,8 @@ mod tests {
             Transform::default(), incompatible, true,
         ).unwrap();
         context.set_material(pending, material).unwrap();
-        assert_eq!(context.get_component::<PendingPrimitiveMesh>(pending).unwrap().material, material);
-        assert!(!context.has_component::<MeshRenderer>(pending));
+        assert_eq!(context.get_component::<PendingPrimitiveMeshComponent>(pending).unwrap().material, material);
+        assert!(!context.has_component::<MeshRendererComponent>(pending));
 
         let empty = context.spawn();
         assert!(context.set_material(empty, material).is_err());
@@ -353,10 +354,10 @@ mod tests {
             let entity3 = context.spawn();
             context.delete_scene_owned(entity3);
 
-            assert!(context.has_component::<SceneOwned>(entity0));
-            assert!(context.has_component::<SceneOwned>(entity1));
-            assert!(context.has_component::<SceneOwned>(entity2));
-            assert!(!context.has_component::<SceneOwned>(entity3));
+            assert!(context.has_component::<SceneOwnedComponent>(entity0));
+            assert!(context.has_component::<SceneOwnedComponent>(entity1));
+            assert!(context.has_component::<SceneOwnedComponent>(entity2));
+            assert!(!context.has_component::<SceneOwnedComponent>(entity3));
 
             self.global_entity = Some(entity3);
             Ok(())
@@ -372,7 +373,7 @@ mod tests {
 
             let global_entity = self.global_entity.unwrap();
             assert!(context.is_entity_registered(global_entity));
-            assert!(!context.has_component::<SceneOwned>(global_entity));
+            assert!(!context.has_component::<SceneOwnedComponent>(global_entity));
             Ok(())
         }
     }
@@ -385,7 +386,7 @@ mod tests {
         let other_scene_entity = world.spawn();
         world.add_component(
             other_scene_entity,
-            SceneOwned {
+            SceneOwnedComponent {
                 scene_id: other_scene_id,
             },
         );
@@ -418,7 +419,7 @@ mod tests {
         assert!(world.contains(other_scene_entity));
         assert_eq!(
             world
-                .get_component::<SceneOwned>(other_scene_entity)
+                .get_component::<SceneOwnedComponent>(other_scene_entity)
                 .unwrap()
                 .scene_id,
             other_scene_id
@@ -426,6 +427,6 @@ mod tests {
 
         let global_entity = scene.global_entity.unwrap();
         assert!(world.contains(global_entity));
-        assert!(!world.has_component::<SceneOwned>(global_entity));
+        assert!(!world.has_component::<SceneOwnedComponent>(global_entity));
     }
 }

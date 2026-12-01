@@ -6,7 +6,7 @@ pub enum TextPipeline{
     Ui2D,
     World3D,
 }
-pub struct Text{
+pub struct TextComponent{
     pub content: String,
     pub font: FontAssetId,
     pub font_size: f32,
@@ -16,4 +16,4 @@ pub struct Text{
     pub text_pipeline: TextPipeline,
 }
 
-impl Component for Text{}
+impl Component for TextComponent{}

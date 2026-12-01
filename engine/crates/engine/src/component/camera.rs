@@ -1,7 +1,7 @@
 use super::Component;
 // Camera ///////////////////////////////////////
 #[derive(Clone, Debug)]
-pub struct Camera {
+pub struct CameraComponent {
     pub target: cgmath::Vector3<f32>,
     /// Reference up direction for the view and camera controls. Must be finite and nonzero.
     pub up: cgmath::Vector3<f32>,
@@ -12,9 +12,9 @@ pub struct Camera {
     pub pitch: f32,
 }
 
-impl Component for Camera {}
+impl Component for CameraComponent {}
 
-impl Camera {
+impl CameraComponent {
     pub(crate) fn normalized_up(&self) -> anyhow::Result<cgmath::Vector3<f32>> {
         use cgmath::InnerSpace;
         let length_squared = self.up.magnitude2();

@@ -6,13 +6,13 @@ use renderer_vulkan::MeshHandle;
 use crate::MeshAssetId;
 
 #[derive(Clone, Debug)]
-pub struct MeshRenderer {
+pub struct MeshRendererComponent {
     pub mesh: MeshHandle,
     pub asset_id: Option<MeshAssetId>,
     pub material: Material,
 }
 
-impl MeshRenderer {
+impl MeshRendererComponent {
     pub fn new(mesh: MeshHandle, material: Material) -> Result<Self> {
         if material.pipeline_key.required_vertex_layout() != mesh.vertex_layout {
             bail!(
@@ -35,4 +35,4 @@ impl MeshRenderer {
     }
 }
 
-impl Component for MeshRenderer {}
+impl Component for MeshRendererComponent {}

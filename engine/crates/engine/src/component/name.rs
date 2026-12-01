@@ -1,10 +1,10 @@
 use super::Component;
 
-pub struct Name {
+pub struct NameComponent {
     pub value: String,
 }
 
-impl Name {
+impl NameComponent {
     pub fn new(name: &str) -> Self {
         Self {
             value: name.to_string(),
@@ -12,4 +12,4 @@ impl Name {
     }
 }
 
-impl Component for Name {}
+impl Component for NameComponent {}

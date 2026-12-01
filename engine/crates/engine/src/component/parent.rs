@@ -1,7 +1,7 @@
 use super::Component;
 use crate::EntityId;
 #[derive(Clone, Debug)]
-pub struct ParentComponent{
+pub struct ParentComponent {
     pub parent: EntityId
 }
 

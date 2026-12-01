@@ -1,3 +1,4 @@
+use kani_volcano_engine::TransformComponent;
 use super::ChangeSceneCommand;
 use crate::system::{AudioSystem, MoveRotateSystem};
 use crate::component::{MoveRotateComponent};
@@ -96,10 +97,10 @@ impl Scene for AudioScene {
 impl AudioScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
-        context.add_component(camera, Transform::default())?;
+        context.add_component(camera, TransformComponent { transform: Transform::default() })?;
         context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 target: vec3(-5.0, 0.0, 0.0),
                 up: vec3(0.0, 0.0, 1.0),
                 fov_y: 45.0,
@@ -239,7 +240,7 @@ impl AudioScene {
             PipelineKey::Lit3D,
         )?;
         self.main_cube = Some(cuboid);
-        if let Some(visibility) = context.get_component_mut::<Visibility>(cuboid) {
+        if let Some(visibility) = context.get_component_mut::<VisibilityComponent>(cuboid) {
             visibility.is_visible = false;
         }
         Ok(())
@@ -294,13 +295,13 @@ impl AudioScene {
 
             context.add_component(
                 bill,
-                SceneOwned {
+                SceneOwnedComponent {
                     scene_id: self.scene_id,
                 },
             )?;
             context.add_component(
                 bill,
-                AudioSource {
+                AudioSourceComponent {
                     audio: item.2,
                     emitter: Some(item.3),
                     settings: Default::default(),
@@ -368,7 +369,7 @@ impl AudioScene {
             )?;
             context.add_component(
                 obj,
-                SceneOwned {
+                SceneOwnedComponent {
                     scene_id: self.scene_id,
                 },
             )?;

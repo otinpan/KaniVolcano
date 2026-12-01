@@ -1,9 +1,9 @@
+use kani_volcano_engine::TransformComponent;
 use std::collections::HashMap;
 
 use anyhow::Result;
 use cgmath::{InnerSpace, Vector3};
 use kani_volcano_engine::prelude::*;
-use kani_volcano_math::Transform;
 
 use crate::component::SphereColliderComponent;
 
@@ -15,10 +15,10 @@ pub struct AudioSystem {
 
 impl UpdateSystem for AudioSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
-        let Some((_, transform, camera)) = context.query2::<Transform, Camera>().next() else {
+        let Some((_, transform, camera)) = context.query2::<TransformComponent, CameraComponent>().next() else {
             return Ok(());
         };
-        let camera_pos = transform.position;
+        let camera_pos = transform.transform.position;
         let right = (camera.target - camera_pos).cross(camera.up);
         let camera_right = if right.magnitude2() > 0.0001 {
             right.normalize()
@@ -34,14 +34,14 @@ impl UpdateSystem for AudioSystem {
             .collect();
         let mut changes: Vec<(AudioBusId, f32, f32)> = Vec::new();
 
-        for (_, transform, source) in context.query2::<Transform, AudioSource>() {
+        for (_, transform, source) in context.query2::<TransformComponent, AudioSourceComponent>() {
             let Some(emitter) = source.emitter else {
                 continue;
             };
             let Some(&(direct_bus, material_buses)) = routes.get(&emitter) else {
                 continue;
             };
-            let audio_pos = transform.position;
+            let audio_pos = transform.transform.position;
             let offset = audio_pos - camera_pos;
             let distance_sq = offset.magnitude2();
             // Full volume within 10 world units, inverse-square attenuation beyond.
@@ -58,7 +58,7 @@ impl UpdateSystem for AudioSystem {
                     continue;
                 };
                 let intersects = context.get_entities_by_tag(tag).into_iter().any(|entity| {
-                    let Some(blocker) = context.get_component::<Transform>(entity) else {
+                    let Some(blocker) = context.get_component::<TransformComponent>(entity) else {
                         return false;
                     };
                     let Some(collider) = context.get_component::<SphereColliderComponent>(entity)
@@ -68,7 +68,7 @@ impl UpdateSystem for AudioSystem {
                     segment_intersects_sphere(
                         audio_pos,
                         camera_pos,
-                        blocker.position,
+                        blocker.transform.position,
                         collider.radius,
                     )
                     .0

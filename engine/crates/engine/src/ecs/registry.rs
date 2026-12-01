@@ -268,8 +268,9 @@ impl Default for Registry {
 // test ///////////////////////////////////////////
 #[cfg(test)]
 mod tests {
+    use crate::TransformComponent;
     use super::*;
-    use crate::{Material, MeshRenderer, Rotator, Visibility};
+    use crate::{Material, MeshRendererComponent, RotatorComponent, VisibilityComponent};
     use cgmath::vec3;
     use kani_volcano_math::Transform;
     use renderer_vulkan::{MeshHandle, VertexLayout};
@@ -284,10 +285,10 @@ mod tests {
         transform: Transform,
     ) -> EntityId {
         let entity = registry.create();
-        registry.add_component(entity, transform);
+        registry.add_component(entity, TransformComponent { transform: transform });
         registry.add_component(
             entity,
-            MeshRenderer {
+            MeshRendererComponent {
                 mesh,
                 asset_id: None,
                 material: Material::default(),
@@ -295,11 +296,11 @@ mod tests {
         );
         registry.add_component(
             entity,
-            Rotator {
+            RotatorComponent {
                 speed: vec3(20.0, 0.0, 0.0),
             },
         );
-        registry.add_component(entity, Visibility::default());
+        registry.add_component(entity, VisibilityComponent::default());
 
         entity
     }
@@ -329,8 +330,8 @@ mod tests {
         assert_eq!(registry.entity_count(), 1);
         assert!(!registry.contains(first));
         assert!(registry.contains(second));
-        assert!(registry.get_component::<Transform>(first).is_none());
-        assert!(registry.get_component::<MeshRenderer>(first).is_none());
+        assert!(registry.get_component::<TransformComponent>(first).is_none());
+        assert!(registry.get_component::<MeshRendererComponent>(first).is_none());
     }
 
     #[test]
@@ -345,38 +346,38 @@ mod tests {
     fn component_access_can_add_get_and_remove_components() {
         let mut registry = Registry::default();
         let entity = registry.create();
-        registry.add_component(entity, Transform::default());
+        registry.add_component(entity, TransformComponent { transform: Transform::default() });
 
         assert!(registry.add_component(
             entity,
-            Rotator {
+            RotatorComponent {
                 speed: vec3(1.0, 2.0, 3.0),
             }
         ));
-        assert!(registry.has_component::<Rotator>(entity));
+        assert!(registry.has_component::<RotatorComponent>(entity));
         assert_eq!(
-            registry.get_component::<Rotator>(entity).unwrap().speed.x,
+            registry.get_component::<RotatorComponent>(entity).unwrap().speed.x,
             1.0
         );
-        assert!(registry.remove_component::<Rotator>(entity).is_some());
-        assert!(!registry.has_component::<Rotator>(entity));
+        assert!(registry.remove_component::<RotatorComponent>(entity).is_some());
+        assert!(!registry.has_component::<RotatorComponent>(entity));
     }
 
     #[test]
     fn query1_iterates_entities_with_component() {
         let mut registry = Registry::default();
         let matching = registry.create();
-        registry.add_component(matching, Transform::default());
+        registry.add_component(matching, TransformComponent { transform: Transform::default() });
         let other = registry.create();
         registry.add_component(
             other,
-            Rotator {
+            RotatorComponent {
                 speed: vec3(1.0, 2.0, 3.0),
             },
         );
 
         let entities = registry
-            .query1::<Transform>()
+            .query1::<TransformComponent>()
             .map(|(entity, _)| entity)
             .collect::<Vec<_>>();
 
@@ -387,17 +388,17 @@ mod tests {
     fn query1_mut_iterates_entities_with_component() {
         let mut registry = Registry::default();
         let matching = registry.create();
-        registry.add_component(matching, Transform::default());
+        registry.add_component(matching, TransformComponent { transform: Transform::default() });
 
-        for (_, transform) in registry.query1_mut::<Transform>() {
-            transform.rotate(vec3(1.0, 2.0, 3.0));
+        for (_, transform) in registry.query1_mut::<TransformComponent>() {
+            transform.transform.rotate(vec3(1.0, 2.0, 3.0));
         }
 
         assert_eq!(
             registry
-                .get_component::<Transform>(matching)
+                .get_component::<TransformComponent>(matching)
                 .unwrap()
-                .rotation,
+                .transform.rotation,
             vec3(1.0, 2.0, 3.0)
         );
     }
@@ -407,10 +408,10 @@ mod tests {
         let mut registry = Registry::default();
         let matching = spawn_renderable(&mut registry, mesh_handle(0), Transform::default());
         let entity = registry.create();
-        registry.add_component(entity, Transform::default());
+        registry.add_component(entity, TransformComponent { transform: Transform::default() });
 
         let entities = registry
-            .query2::<Transform, MeshRenderer>()
+            .query2::<TransformComponent, MeshRendererComponent>()
             .map(|(entity, _, _)| entity)
             .collect::<Vec<_>>();
 
@@ -422,12 +423,12 @@ mod tests {
         let mut registry = Registry::default();
         let matching = spawn_renderable(&mut registry, mesh_handle(0), Transform::default());
         let transform_only = registry.create();
-        registry.add_component(transform_only, Transform::default());
+        registry.add_component(transform_only, TransformComponent { transform: Transform::default() });
 
         let entities = registry
-            .query2_mut::<Transform, Rotator>()
+            .query2_mut::<TransformComponent, RotatorComponent>()
             .map(|(entity, transform, rotator)| {
-                transform.rotate(rotator.speed);
+                transform.transform.rotate(rotator.speed);
                 entity
             })
             .collect::<Vec<_>>();
@@ -435,16 +436,16 @@ mod tests {
         assert_eq!(entities, vec![matching]);
         assert_eq!(
             registry
-                .get_component::<Transform>(matching)
+                .get_component::<TransformComponent>(matching)
                 .unwrap()
-                .rotation,
+                .transform.rotation,
             vec3(20.0, 0.0, 0.0)
         );
         assert_eq!(
             registry
-                .get_component::<Transform>(transform_only)
+                .get_component::<TransformComponent>(transform_only)
                 .unwrap()
-                .rotation,
+                .transform.rotation,
             vec3(0.0, 0.0, 0.0)
         );
     }
@@ -455,10 +456,10 @@ mod tests {
         let entities: Vec<_> = (0..64)
             .map(|_| {
                 let entity = registry.create();
-                registry.add_component(entity, Transform::default());
+                registry.add_component(entity, TransformComponent { transform: Transform::default() });
                 registry.add_component(
                     entity,
-                    Rotator {
+                    RotatorComponent {
                         speed: vec3(1.0, 0.0, 0.0),
                     },
                 );
@@ -466,14 +467,14 @@ mod tests {
             })
             .collect();
 
-        let mut entries: Vec<_> = registry.query2_mut_mut::<Transform, Rotator>().collect();
+        let mut entries: Vec<_> = registry.query2_mut_mut::<TransformComponent, RotatorComponent>().collect();
         assert_eq!(entries.len(), entities.len());
 
         std::thread::scope(|scope| {
             for chunk in entries.chunks_mut(16) {
                 scope.spawn(move || {
                     for (_, transform, rotator) in chunk {
-                        transform.rotate(rotator.speed);
+                        transform.transform.rotate(rotator.speed);
                     }
                 });
             }
@@ -482,7 +483,7 @@ mod tests {
 
         for entity in entities {
             assert_eq!(
-                registry.get_component::<Transform>(entity).unwrap().rotation,
+                registry.get_component::<TransformComponent>(entity).unwrap().transform.rotation,
                 vec3(1.0, 0.0, 0.0)
             );
         }
@@ -492,6 +493,6 @@ mod tests {
     #[should_panic(expected = "query2_mut_mut cannot borrow the same component type mutably twice")]
     fn query2_mut_mut_rejects_the_same_component_type() {
         let mut registry = Registry::default();
-        let _ = registry.query2_mut_mut::<Transform, Transform>();
+        let _ = registry.query2_mut_mut::<TransformComponent, TransformComponent>();
     }
 }

@@ -5,6 +5,7 @@
     clippy::too_many_arguments,
     clippy::unnecessary_wraps
 )]
+use crate::TransformComponent;
 
 mod create_primitive_command;
 mod debug_monitor;
@@ -25,7 +26,7 @@ pub use debug_pause_command::DebugPauseCommand;
 use anyhow::Result;
 use cgmath::Vector3;
 
-use crate::component::{Material, PendingPrimitiveMesh, Visibility};
+use crate::component::{Material, PendingPrimitiveMeshComponent, VisibilityComponent};
 use crate::primitive::spawn_primitive_from_mesh;
 use crate::{
     AssetApi, EntityApi, InputApi, ObjectApi, RenderCommandApi, SceneCommandApi, 
@@ -93,14 +94,14 @@ impl<'a> CommandContext<'a> {
     ) -> Result<EntityId> {
         let entity = self.spawn();
 
-        if let Err(error) = self.add_component(entity, PendingPrimitiveMesh {
+        if let Err(error) = self.add_component(entity, PendingPrimitiveMeshComponent {
             shape, material, auto_release,
         }) {
             self.world_mut().despawn(entity);
             return Err(error);
         }
-        self.add_component(entity, transform)?;
-        self.add_component(entity, Visibility::default())?;
+        self.add_component(entity, TransformComponent { transform: transform })?;
+        self.add_component(entity, VisibilityComponent::default())?;
 
         self.render_commands.create_primitive_mesh(entity);
 

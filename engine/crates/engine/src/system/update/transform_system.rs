@@ -1,7 +1,7 @@
+use crate::TransformComponent;
 use anyhow::{ensure, Result};
-use kani_volcano_math::Transform;
 use super::{UpdateContext, UpdateSystem};
-use crate::{EntityApi, EntityId, GlobalTransform, NodeTransform, ParentComponent, World};
+use crate::{EntityApi, EntityId, GlobalTransformComponent, NodeTransformComponent, ParentComponent, World};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default)]
@@ -17,11 +17,11 @@ impl UpdateSystem for TransformSystem{
 
 impl TransformSystem {
     pub(crate) fn update_world(&mut self, world: &mut World) -> Result<()> {
-        let mut local: HashMap<_, _> = world.query1::<Transform>()
-            .map(|(entity, transform)| (entity, transform.matrix())).collect();
-        for (entity, transform) in world.query1::<NodeTransform>() {
+        let mut local: HashMap<_, _> = world.query1::<TransformComponent>()
+            .map(|(entity, transform)| (entity, transform.transform.matrix())).collect();
+        for (entity, transform) in world.query1::<NodeTransformComponent>() {
             ensure!(local.insert(entity, transform.matrix()).is_none(),
-                "Entity {:?} has both Transform and NodeTransform", entity);
+                "Entity {:?} has both TransformComponent and NodeTransformComponent", entity);
         }
         let mut children = HashMap::<EntityId, Vec<EntityId>>::new();
         let mut pending = Vec::new();
@@ -47,16 +47,16 @@ impl TransformSystem {
         ensure!(computed.len() == local.len(), "Cycle in Transform parent hierarchy");
 
         // Commit only after the entire hierarchy has been validated.
-        let stale: Vec<_> = world.query1::<GlobalTransform>()
+        let stale: Vec<_> = world.query1::<GlobalTransformComponent>()
             .filter_map(|(entity, _)| (!local.contains_key(&entity)).then_some(entity)).collect();
         for entity in stale {
-            world.remove_component::<GlobalTransform>(entity);
+            world.remove_component::<GlobalTransformComponent>(entity);
         }
         for (entity, matrix) in computed {
-            if let Some(global) = world.get_component_mut::<GlobalTransform>(entity) {
+            if let Some(global) = world.get_component_mut::<GlobalTransformComponent>(entity) {
                 global.matrix = matrix;
             } else {
-                world.add_component(entity, GlobalTransform { matrix });
+                world.add_component(entity, GlobalTransformComponent { matrix });
             }
         }
         Ok(())
@@ -65,6 +65,7 @@ impl TransformSystem {
 
 #[cfg(test)]
 mod tests {
+    use kani_volcano_math::Transform;
     use super::*;
     use cgmath::vec3;
 
@@ -76,32 +77,32 @@ mod tests {
         let node = world.spawn();
         let root = world.spawn();
         let root_transform = Transform { position: vec3(2.0, 0.0, 0.0), ..Default::default() };
-        let node_transform = NodeTransform {
+        let node_transform = NodeTransformComponent {
             translation: vec3(0.0, 3.0, 0.0),
             rotation: Quaternion::from_angle_z(Deg(90.0)),
             scale: vec3(2.0, 1.0, 1.0),
         };
-        world.add_component(root, root_transform.clone());
+        world.add_component(root, TransformComponent { transform: root_transform.clone() });
         world.add_component(node, node_transform.clone());
         world.add_component(node, ParentComponent::new(root));
-        world.add_component(primitive, Transform::default());
+        world.add_component(primitive, TransformComponent { transform: Transform::default() });
         world.add_component(primitive, ParentComponent::new(node));
         let mut system = TransformSystem::default();
         system.update_world(&mut world).unwrap();
         let expected = root_transform.matrix() * node_transform.matrix();
-        assert_eq!(world.get_component::<GlobalTransform>(primitive).unwrap().matrix, expected);
-        world.get_component_mut::<NodeTransform>(node).unwrap().rotation = Quaternion::from_angle_x(Deg(45.0));
+        assert_eq!(world.get_component::<GlobalTransformComponent>(primitive).unwrap().matrix, expected);
+        world.get_component_mut::<NodeTransformComponent>(node).unwrap().rotation = Quaternion::from_angle_x(Deg(45.0));
         system.update_world(&mut world).unwrap();
-        let expected = root_transform.matrix() * world.get_component::<NodeTransform>(node).unwrap().matrix();
-        assert_eq!(world.get_component::<GlobalTransform>(primitive).unwrap().matrix, expected);
-        world.add_component(node, Transform::default());
+        let expected = root_transform.matrix() * world.get_component::<NodeTransformComponent>(node).unwrap().matrix();
+        assert_eq!(world.get_component::<GlobalTransformComponent>(primitive).unwrap().matrix, expected);
+        world.add_component(node, TransformComponent { transform: Transform::default() });
         assert!(system.update_world(&mut world).is_err());
-        assert_eq!(world.get_component::<GlobalTransform>(primitive).unwrap().matrix, expected);
-        world.remove_component::<Transform>(node);
-        world.remove_component::<NodeTransform>(node);
+        assert_eq!(world.get_component::<GlobalTransformComponent>(primitive).unwrap().matrix, expected);
+        world.remove_component::<TransformComponent>(node);
+        world.remove_component::<NodeTransformComponent>(node);
         world.remove_component::<ParentComponent>(primitive);
         system.update_world(&mut world).unwrap();
-        assert!(world.get_component::<GlobalTransform>(node).is_none());
+        assert!(world.get_component::<GlobalTransformComponent>(node).is_none());
     }
 
     #[test]
@@ -119,25 +120,25 @@ mod tests {
             position: vec3(1.0, 0.0, 0.0), rotation: vec3(0.0, 30.0, 0.0),
             ..Default::default()
         };
-        world.add_component(parent, parent_transform.clone());
-        world.add_component(child, child_transform.clone());
+        world.add_component(parent, TransformComponent { transform: parent_transform.clone() });
+        world.add_component(child, TransformComponent { transform: child_transform.clone() });
         world.add_component(child, ParentComponent::new(parent));
-        world.add_component(standalone, Transform::default());
+        world.add_component(standalone, TransformComponent { transform: Transform::default() });
         let mut system = TransformSystem::default();
         system.update_world(&mut world).unwrap();
-        assert_eq!(world.get_component::<GlobalTransform>(child).unwrap().matrix,
+        assert_eq!(world.get_component::<GlobalTransformComponent>(child).unwrap().matrix,
             parent_transform.matrix() * child_transform.matrix());
-        assert_eq!(world.get_component::<Transform>(child).unwrap().matrix(), child_transform.matrix());
-        assert_eq!(world.get_component::<GlobalTransform>(standalone).unwrap().matrix, Transform::default().matrix());
-        world.get_component_mut::<Transform>(parent).unwrap().position.x += 5.0;
+        assert_eq!(world.get_component::<TransformComponent>(child).unwrap().transform.matrix(), child_transform.matrix());
+        assert_eq!(world.get_component::<GlobalTransformComponent>(standalone).unwrap().matrix, Transform::default().matrix());
+        world.get_component_mut::<TransformComponent>(parent).unwrap().transform.position.x += 5.0;
         system.update_world(&mut world).unwrap();
-        assert_eq!(world.get_component::<GlobalTransform>(child).unwrap().matrix,
-            world.get_component::<Transform>(parent).unwrap().matrix() * child_transform.matrix());
+        assert_eq!(world.get_component::<GlobalTransformComponent>(child).unwrap().matrix,
+            world.get_component::<TransformComponent>(parent).unwrap().transform.matrix() * child_transform.matrix());
         world.remove_component::<ParentComponent>(child);
-        world.remove_component::<Transform>(standalone);
+        world.remove_component::<TransformComponent>(standalone);
         system.update_world(&mut world).unwrap();
-        assert_eq!(world.get_component::<GlobalTransform>(child).unwrap().matrix, child_transform.matrix());
-        assert!(world.get_component::<GlobalTransform>(standalone).is_none());
+        assert_eq!(world.get_component::<GlobalTransformComponent>(child).unwrap().matrix, child_transform.matrix());
+        assert!(world.get_component::<GlobalTransformComponent>(standalone).is_none());
     }
 
     #[test]
@@ -145,20 +146,20 @@ mod tests {
         let mut world = World::default();
         let a = world.spawn();
         let b = world.spawn();
-        world.add_component(a, Transform::default());
-        world.add_component(b, Transform::default());
+        world.add_component(a, TransformComponent { transform: Transform::default() });
+        world.add_component(b, TransformComponent { transform: Transform::default() });
         let mut system = TransformSystem::default();
         system.update_world(&mut world).unwrap();
-        let original = world.get_component::<GlobalTransform>(a).unwrap().matrix;
-        world.get_component_mut::<Transform>(a).unwrap().position.x = 10.0;
+        let original = world.get_component::<GlobalTransformComponent>(a).unwrap().matrix;
+        world.get_component_mut::<TransformComponent>(a).unwrap().transform.position.x = 10.0;
         world.add_component(a, ParentComponent::new(b));
         world.add_component(b, ParentComponent::new(a));
         assert!(system.update_world(&mut world).is_err());
-        assert_eq!(world.get_component::<GlobalTransform>(a).unwrap().matrix, original);
+        assert_eq!(world.get_component::<GlobalTransformComponent>(a).unwrap().matrix, original);
         world.add_component(b, ParentComponent::new(EntityId(999)));
         assert!(system.update_world(&mut world).is_err());
         world.remove_component::<ParentComponent>(b);
-        world.remove_component::<Transform>(b);
+        world.remove_component::<TransformComponent>(b);
         assert!(system.update_world(&mut world).is_err());
     }
 }

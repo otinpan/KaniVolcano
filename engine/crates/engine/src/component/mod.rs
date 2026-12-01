@@ -22,27 +22,25 @@ mod gltf_model;
 mod parent;
 mod global_transform;
 mod node_transform;
+mod transform;
 
-pub use audio::AudioSource;
-pub use camera::Camera;
-pub use camera::Camera as CameraComponent;
-use kani_volcano_math::Transform;
+pub use audio::AudioSourceComponent;
+pub use camera::CameraComponent;
+pub use transform::TransformComponent;
 pub use material::{Material,AlphaMode};
-pub use mesh_renderer::MeshRenderer;
-pub use name::Name;
-pub use pending_primitive_mesh::PendingPrimitiveMesh;
-pub use rotator::Rotator;
-pub use scene_owned::{SceneId, SceneOwned};
-pub use tags::Tags;
-pub use text::{Text,TextPipeline};
-pub use visibility::Visibility;
-pub use draw_order::DrawOrder;
-pub use gltf_model::GltfModelRoot;
+pub use mesh_renderer::MeshRendererComponent;
+pub use name::NameComponent;
+pub use pending_primitive_mesh::PendingPrimitiveMeshComponent;
+pub use rotator::RotatorComponent;
+pub use scene_owned::{SceneId, SceneOwnedComponent};
+pub use tags::TagsComponent;
+pub use text::{TextComponent,TextPipeline};
+pub use visibility::VisibilityComponent;
+pub use draw_order::DrawOrderComponent;
+pub use gltf_model::GltfModelRootComponent;
 pub use parent::ParentComponent;
-pub use global_transform::GlobalTransform;
-pub use node_transform::NodeTransform;
+pub use global_transform::GlobalTransformComponent;
+pub use node_transform::NodeTransformComponent;
 
 // Component does not have short reference like &'a str, &String
 pub trait Component: 'static {}
-
-impl Component for Transform {}

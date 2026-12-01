@@ -2,12 +2,12 @@ use crate::{GltfModelAssetId, EntityId};
 use super::{Component};
 
 #[derive(Clone, Debug)]
-pub struct GltfModelRoot{
+pub struct GltfModelRootComponent{
     pub model_id: GltfModelAssetId,
     pub nodes: Vec<Option<EntityId>>,
 }
 
-impl GltfModelRoot{
+impl GltfModelRootComponent{
     pub fn new(model_id: GltfModelAssetId, nodes: Vec<Option<EntityId>>) -> Self{
         Self {
             model_id,
@@ -16,4 +16,4 @@ impl GltfModelRoot{
     }
 }
 
-impl Component for GltfModelRoot{}
+impl Component for GltfModelRootComponent{}

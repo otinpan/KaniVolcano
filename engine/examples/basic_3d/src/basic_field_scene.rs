@@ -1,3 +1,4 @@
+use kani_volcano_engine::TransformComponent;
 use anyhow::Result;
 use cgmath::{vec3,vec2};
 use kani_volcano_engine::prelude::*;
@@ -40,10 +41,10 @@ impl Scene for BasicFieldScene {
 impl BasicFieldScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
-        context.add_component(camera, Transform::default())?;
+        context.add_component(camera, TransformComponent { transform: Transform::default() })?;
         context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 up: vec3(0.0, 0.0, 1.0),
                 // A valid initial direction is needed before CameraSystem's first update.
                 target: vec3(-1.0, 0.0, 0.0),
@@ -185,7 +186,7 @@ impl BasicFieldScene {
                 1.0,
                 None,
             )?;
-            if let Some(visibility) = context.get_component_mut::<Visibility>(entity) {
+            if let Some(visibility) = context.get_component_mut::<VisibilityComponent>(entity) {
                 visibility.is_visible = false;
             }
             mesh_entities.push(entity);
@@ -227,7 +228,7 @@ impl Command for TextureRefTestCommand {
     fn execute(&self, context: &mut CommandContext<'_>) -> Result<()> {
         for &entity in &self.entities {
             if self.clear_material {
-                let Some(mut material) = context.get_component::<MeshRenderer>(entity)
+                let Some(mut material) = context.get_component::<MeshRendererComponent>(entity)
                     .map(|renderer| renderer.material)
                     .filter(|material| material.base_color_texture.is_some()) else { continue };
                 material.base_color_texture = None;

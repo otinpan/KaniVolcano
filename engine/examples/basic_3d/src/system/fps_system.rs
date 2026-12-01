@@ -34,7 +34,7 @@ impl UpdateSystem for FpsSystem {
         let seconds = now.duration_since(self.since).as_secs_f64();
         if seconds >= 0.5 {
             let fps = f64::from(self.frames) / seconds;
-            if let Some(text) = context.get_component_mut::<Text>(self.label) {
+            if let Some(text) = context.get_component_mut::<TextComponent>(self.label) {
                 text.content = format!("FPS: {fps:.1} | {:.2} ms", 1000.0 / fps);
             }
             self.since = now;

@@ -1,10 +1,10 @@
 use super::Component;
 
-pub struct Tags {
+pub struct TagsComponent {
     pub values: Vec<String>,
 }
 
-impl Tags {
+impl TagsComponent {
     pub fn new<const N: usize>(names: [&str; N]) -> Self {
         Self {
             values: names.iter().map(|s| s.to_string()).collect(),
@@ -34,7 +34,7 @@ impl Tags {
     }
 }
 
-impl Component for Tags {}
+impl Component for TagsComponent {}
 
 #[cfg(test)]
 mod tests {
@@ -42,7 +42,7 @@ mod tests {
 
     #[test]
     fn add_inserts_tag_once() {
-        let mut tags = Tags::new(["Object"]);
+        let mut tags = TagsComponent::new(["Object"]);
 
         assert!(tags.add("Primitive"));
         assert!(!tags.add("Primitive"));
@@ -51,7 +51,7 @@ mod tests {
 
     #[test]
     fn remove_deletes_existing_tag() {
-        let mut tags = Tags::new(["Object", "Primitive"]);
+        let mut tags = TagsComponent::new(["Object", "Primitive"]);
 
         assert!(tags.remove("Object"));
         assert!(!tags.remove("Object"));
