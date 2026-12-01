@@ -179,3 +179,6 @@ Fixed job system crashes in optimized builds caused by reusing a previous worker
 
 ## v0.7.3
 - create `request_load_gltf_model()` ni AssetLode API to load gltf model asynchronously
+
+## v0.7.4
+* Sorry..., rename Component structs to have `Component` suffix for clarity and consistency.
