@@ -121,15 +121,17 @@ impl Basic3dScene {
 
         context.add_component(
             camera,
-            Transform {
-                position: vec3(0.0, 0.0, 3.0),
-                ..Default::default()
+            TransformComponent {
+                transform: Transform {
+                    position: vec3(0.0, 0.0, 3.0),
+                    ..Default::default()
+                },
             },
         );
 
         context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 target: vec3(-5.0, 0.0, 0.0),
                 up: vec3(0.0,0.0,1.0),
                 fov_y: 45.0,
@@ -299,11 +301,11 @@ For example:
 ```rust
 let camera = context.spawn();
 
-context.add_component(camera, Transform::default());
+context.add_component(camera, TransformComponent { transform: Transform::default() });
 
 context.add_component(
     camera,
-    Camera {
+    CameraComponent {
         target: vec3(-5.0, 0.0, 0.0),
         up: vec3(0.0,0.0,1.0),
         fov_y: 45.0,
@@ -324,8 +326,8 @@ impl UpdateSystem for RotatorSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
         let delta_time = context.delta_seconds();
 
-        for (_, transform, rotator) in context.query2_mut::<Transform, Rotator>() {
-            transform.rotate(rotator.speed * delta_time);
+        for (_, transform, rotator) in context.query2_mut::<TransformComponent, RotatorComponent>() {
+            transform.transform.rotate(rotator.speed * delta_time);
         }
 
         Ok(())
@@ -346,7 +348,7 @@ struct Enemy {
 With ECS, the entity is only an ID, and each component type is stored separately:
 
 ```text
-Transform:
+TransformComponent:
 [T0][T1][T2][T3][T4]...
 
 Health:

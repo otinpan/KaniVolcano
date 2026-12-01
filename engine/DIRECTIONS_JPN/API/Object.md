@@ -122,10 +122,10 @@ fn create_models(&mut self, context: &mut SceneContext<'_>) -> Result<()>{
 ![](../../../assets/tutorial_viking_rooms.png)
 
 ここでは`SceneContext`を使っていますが、ObjectAPIを実装しているcontextならどれでも`spawn_model()`で、ロードしたモデルからモデルを作成できます。`spawn_model()`で作られたオブジェクトには
-* `Transform`
-* `MeshRenderer`
-* `Visibility`
-* `Tag`: ["Model", model_name]
+* `TransformComponent`
+* `MeshRendererComponent`
+* `VisibilityComponent`
+* `TagsComponent`: ["Model", model_name]
 
 のコンポーネントが付与されます。
 
@@ -529,15 +529,17 @@ let font=context.font_asset_id("eng_font")?;
 let hello_world=context.spawn();
 context.add_component(
     hello_world,
-    Transform {
-        position: vec3(0.0, 0.0, 0.0),
-        scale: vec3(1.0,2.0,0.0),
-        ..Default::default()
+    TransformComponent {
+        transform: Transform {
+            position: vec3(0.0, 0.0, 0.0),
+            scale: vec3(1.0,2.0,0.0),
+            ..Default::default()
+        },
     },
 )?;
 context.add_component(
     hello_world,
-    Text{
+    TextComponent{
         content: "Hello\nWorld".to_string(),
         font: font,
         font_size: 100.0,
@@ -600,7 +602,7 @@ context.set_draw_order(popup, 100)?;
 
 Materialのテクスチャ欄には`Option<TextureAssetId>`を指定します。`None`はそのテクスチャを使用しない指定です。変更は`set_material()`を使います。新しいtextureをretainしてから古い参照をreleaseするため、共有textureも安全に引き継げます。無効な資産やmeshと互換性のないpipelineはエラーになり、元のMaterialを維持します。
 
-`MeshRenderer`などへの直接の可変アクセスは制限されています。glTFではrootではなく、`MeshRenderer`を持つprimitive Entityに対して変更します。
+`MeshRendererComponent`などへの直接の可変アクセスは制限されています。glTFではrootではなく、`MeshRendererComponent`を持つprimitive Entityに対して変更します。
 
 Materialはオブジェクト描画時の質感を決定します。
 ```rust
@@ -779,14 +781,16 @@ impl TutorialScene{
         let camera=context.spawn();
         context.add_component(
             camera,
-            Transform{
-                position: vec3(5.0,0.0,0.0),
-                ..Default::default()
+            TransformComponent {
+                transform: Transform{
+                    position: vec3(5.0,0.0,0.0),
+                    ..Default::default()
+                },
             }
         )?;
         context.add_component(
             camera,
-            Camera{
+            CameraComponent{
                 target: vec3(0.0,0.0,0.0),
                 fov_y: 45.0,
                 near: 0.1, // if objects are within `near`, they are not rendered.

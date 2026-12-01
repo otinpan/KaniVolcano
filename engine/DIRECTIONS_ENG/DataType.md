@@ -2,6 +2,24 @@
 
 This page summarizes the main data types used by KaniVolcano APIs.
 
+### `Transform` and `TransformComponent`
+
+`kani_volcano_math::Transform` stores position, rotation, and scale. Wrap it in `TransformComponent` when attaching it to an entity. Functions such as `spawn_model()` and `spawn_gltf_model()` still accept `Transform` directly.
+
+```rust
+use kani_volcano_engine::{EntityApi, TransformComponent};
+use kani_volcano_math::Transform;
+
+context.add_component(entity, TransformComponent {
+    transform: Transform::default(),
+})?;
+if let Some(component) = context.get_component_mut::<TransformComponent>(entity) {
+    component.transform.position.x += 1.0;
+}
+```
+
+glTF nodes use `NodeTransformComponent`. `TransformSystem` updates the world matrix in `GlobalTransformComponent` from the parent hierarchy.
+
 ### `MeshAssetId`
 
 `MeshAssetId` identifies a `MeshAsset` stored inside KaniVolcano.
@@ -123,12 +141,12 @@ The `pipeline_key` must match the mesh's `VertexLayout`.
 context.bind_input_command(KeyCode::Space, InputTrigger::Pressed, SpawnCommand);
 ```
 
-### `SceneOwned`
+### `SceneOwnedComponent`
 
-`SceneOwned` marks which scene created an entity. Entities created by `SceneContext::spawn()` receive it automatically.
+`SceneOwnedComponent` marks which scene created an entity. Entities created by `SceneContext::spawn()` receive it automatically.
 
 ```rust
-SceneOwned { scene_id }
+SceneOwnedComponent { scene_id }
 ```
 
 `despawn_scene_owned_entities()` uses this component to remove scene-owned entities when the scene exits.
@@ -141,7 +159,7 @@ SceneOwned { scene_id }
 let scene_id = context.scene_id();
 ```
 
-Use it when manually adding `SceneOwned`, especially for entities created from commands.
+Use it when manually adding `SceneOwnedComponent`, especially for entities created from commands.
 
 ### `TextureColorSpace`
 

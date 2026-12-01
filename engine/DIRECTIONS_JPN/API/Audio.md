@@ -5,7 +5,7 @@
 本エンジンで使用するAudio Systemには大きく、BGMやSEなどの音であるAudio、音源であるEmitter、音の出力先であるBusの3つの概念があります。AudioはEmitterから発せられ、Busを経由してMaster Busで統合され、最終的にスピーカーやヘッドフォンなどから音が出力されます。
 本エンジンはECSを採用しており、Audioに関するComponentをEntityに付与し、音を再生することで、Audio Systemが音を再生します。
 ```rust
-pub struct AudioSource{
+pub struct AudioSourceComponent{
     pub audio: AudioAssetId,
     pub emitter: Option<AudioEmitterId>,
     pub settings: PlaybackSettings,
@@ -35,9 +35,9 @@ let play_master=context.play(
 Entityに付与されたemitterから音を再生するか、Bus対して音を再生するか、Master Busに対して音を再生するかを選択することが出来ます。
 
 ## BusとEmitterの作成
-もう一度`AudioSource`コンポーネントを見てみましょう
+もう一度`AudioSourceComponent`コンポーネントを見てみましょう
 ```rust
-pub struct AudioSource{
+pub struct AudioSourceComponent{
     pub audio: AudioAssetId,
     pub emitter: Option<AudioEmitterId>,
     pub settings: PlaybackSettings,
@@ -168,13 +168,13 @@ context.create_emitter(
 
 ## Audioのロード
 ```rust
-pub struct AudioSource{
+pub struct AudioSourceComponent{
     pub audio: AudioAssetId,
     pub emitter: Option<AudioEmitterId>,
     pub settings: PlaybackSettings,
 }
 ```
-`AudioSource`コンポーネントの`audio`フィールドは、ロードされたAudioのIDを指定する必要があります。Audioは、appから`load_audio()`で同期ロード、または`request_load_audio()`で非同期ロードすることが出来ます。
+`AudioSourceComponent`コンポーネントの`audio`フィールドは、ロードされたAudioのIDを指定する必要があります。Audioは、appから`load_audio()`で同期ロード、または`request_load_audio()`で非同期ロードすることが出来ます。
 ```rust
 let audio_id=app.load_audio("neko", "assets/sounds/sample_sound.mp3")?;
 ```
@@ -184,7 +184,7 @@ let audio_id=context.request_load_audio("neko", "assets/sounds/sample_sound.mp3"
 ```
 
 ## 再生と停止
-Entityに`AudioSource`コンポーネントを付与することで、Entityに音を発するという属性を付与することが出来ました。ただ、このままでは再生されません。再生させるには`play()`を使用します。
+Entityに`AudioSourceComponent`コンポーネントを付与することで、Entityに音を発するという属性を付与することが出来ました。ただ、このままでは再生されません。再生させるには`play()`を使用します。
 
 ```rust
 let play_emitter = context.play_on_emitter(
@@ -223,7 +223,7 @@ fn resume(&mut self, playback: AudioPlaybackId, fade_seconds: f32)
 ```
 
 ## EmitterとBusの設定変更
-プレイヤーと音を発するオブジェクト (`AudioSource`を持ったEntity) の位置関係に応じて、ボリュームやパンニングを動的に調整したいことがあります。`set_bus_volume()`や`set_emitter_panning()`を用いて、それらを変更することが出来ます。変更されたら、即座に各Playbackに適用されます。
+プレイヤーと音を発するオブジェクト (`AudioSourceComponent`を持ったEntity) の位置関係に応じて、ボリュームやパンニングを動的に調整したいことがあります。`set_bus_volume()`や`set_emitter_panning()`を用いて、それらを変更することが出来ます。変更されたら、即座に各Playbackに適用されます。
 ```rust
     fn set_playback_volume(&mut self, playback: AudioPlaybackId, volume: f32, fade_seconds: f32) 
 
@@ -357,10 +357,10 @@ impl Scene for AudioScene {
 impl AudioScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
-        context.add_component(camera, Transform::default());
+        context.add_component(camera, TransformComponent { transform: Transform::default() });
         let success = context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 target: vec3(-5.0, 0.0, 0.0),
                 up: vec3(0.0, 0.0, 1.0),
                 fov_y: 45.0,
@@ -372,7 +372,7 @@ impl AudioScene {
         );
 
         if !success {
-            Err(anyhow!("failed to create Camera"))
+            Err(anyhow!("failed to create CameraComponent"))
         } else {
             Ok(())
         }
@@ -504,7 +504,7 @@ impl AudioScene {
             PipelineKey::Lit3D,
         )?;
         self.main_cube = Some(cuboid);
-        if let Some(visibility) = context.get_component_mut::<Visibility>(cuboid) {
+        if let Some(visibility) = context.get_component_mut::<VisibilityComponent>(cuboid) {
             visibility.is_visible = false;
         }
         Ok(())
@@ -551,13 +551,13 @@ impl AudioScene {
 
             context.add_component(
                 bill,
-                SceneOwned {
+                SceneOwnedComponent {
                     scene_id: self.scene_id,
                 },
             );
             context.add_component(
                 bill,
-                AudioSource {
+                AudioSourceComponent {
                     audio: item.2,
                     emitter: Some(item.3),
                     settings: Default::default(),
@@ -627,7 +627,7 @@ impl AudioScene {
             );
             context.add_component(
                 obj,
-                SceneOwned {
+                SceneOwnedComponent {
                     scene_id: self.scene_id,
                 },
             );
@@ -714,10 +714,10 @@ pub struct AudioSystem {
 
 impl UpdateSystem for AudioSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
-        let Some((_, transform, camera)) = context.query2::<Transform, Camera>().next() else {
+        let Some((_, transform, camera)) = context.query2::<TransformComponent, CameraComponent>().next() else {
             return Ok(());
         };
-        let camera_pos = transform.position;
+        let camera_pos = transform.transform.position;
         let right = (camera.target - camera_pos).cross(camera.up);
         let camera_right = if right.magnitude2() > 0.0001 {
             right.normalize()
@@ -733,14 +733,14 @@ impl UpdateSystem for AudioSystem {
             .collect();
         let mut changes: Vec<(AudioBusId, f32, f32)> = Vec::new();
 
-        for (_, transform, source) in context.query2::<Transform, AudioSource>() {
+        for (_, transform, source) in context.query2::<TransformComponent, AudioSourceComponent>() {
             let Some(emitter) = source.emitter else {
                 continue;
             };
             let Some(&(direct_bus, material_buses)) = routes.get(&emitter) else {
                 continue;
             };
-            let audio_pos = transform.position;
+            let audio_pos = transform.transform.position;
             let offset = audio_pos - camera_pos;
             let distance_sq = offset.magnitude2();
             // Full volume within 10 world units, inverse-square attenuation beyond.
@@ -757,7 +757,7 @@ impl UpdateSystem for AudioSystem {
                     continue;
                 };
                 let intersects = context.get_entities_by_tag(tag).into_iter().any(|entity| {
-                    let Some(blocker) = context.get_component::<Transform>(entity) else {
+                    let Some(blocker) = context.get_component::<TransformComponent>(entity) else {
                         return false;
                     };
                     let Some(collider) = context.get_component::<SphereColliderComponent>(entity)
@@ -767,7 +767,7 @@ impl UpdateSystem for AudioSystem {
                     segment_intersects_sphere(
                         audio_pos,
                         camera_pos,
-                        blocker.position,
+                        blocker.transform.position,
                         collider.radius,
                     )
                     .0

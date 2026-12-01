@@ -108,10 +108,10 @@ impl Default for Basic3dScene {
 impl Basic3dScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
-        context.add_component(camera, Transform::default());
+        context.add_component(camera, TransformComponent { transform: Transform::default() });
         let success = context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 target: vec3(-5.0, 0.0, 0.0),
                 up: vec3(0.0,0.0,1.0),
                 fov_y: 45.0,
@@ -122,7 +122,7 @@ impl Basic3dScene {
             },
         );
         if !success {
-            Err(anyhow!("failed to create Camera"))
+            Err(anyhow!("failed to create CameraComponent"))
         } else {
             Ok(())
         }
@@ -278,12 +278,12 @@ ECSとはEntity Component Systemの略です。
 // create new entity
 let camera = context.spawn();
 
-// grant entity a component (Transform)
-context.add_component(camera, Transform::default());
-// grant entity a component (Camera)
+// grant entity a component (TransformComponent)
+context.add_component(camera, TransformComponent { transform: Transform::default() });
+// grant entity a component (CameraComponent)
 context.add_component(
     camera,
-    Camera {
+    CameraComponent {
         target: vec3(-5.0, 0.0, 0.0),
         up: vec3(0.0,0.0,1.0),
         fov_y: 45.0,
@@ -302,15 +302,15 @@ impl UpdateSystem for RotatorSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
         let delta_time = context.delta_seconds();
 
-        for (_, transform, rotator) in context.query2_mut::<Transform, Rotator>() {
-            transform.rotate(rotator.speed * delta_time);
+        for (_, transform, rotator) in context.query2_mut::<TransformComponent, RotatorComponent>() {
+            transform.transform.rotate(rotator.speed * delta_time);
         }
 
         Ok(())
     }
 }
 ```
-このようにEntityを作成し、事前に定義した`Transform`と`Camera` ComponentをEntityに対して付与します。最後に`RotatorSystem`を適用することで、`RotatorSystem`をもつ、すべてのEntityに対して中身の実装を適用することが出来ます。  
+このようにEntityを作成し、事前に定義した`TransformComponent`と`CameraComponent` ComponentをEntityに対して付与します。最後に`RotatorSystem`を適用することで、`RotatorSystem`をもつ、すべてのEntityに対して中身の実装を適用することが出来ます。
 ECSはOOP (オブジェクト指向) に対して、パフォーマンスが優れる傾向があります。この畏友は、メモリ配置とキャッシュ効率です。OOPでは
 ```rust
 struct Enemy {
@@ -335,7 +335,7 @@ Enemy2: Transform Health AI Mesh
 のように並んでいるため、CPUキャッシュには更新処理に使用しない`Health`や`Mesh`なども一緒に入りやすく、場所的局所性が低くなります。  
 対してECSの場合、EntityはただのIDで、実体はComponentにあります。
 ```
-Transform:
+TransformComponent:
 [T0][T1][T2][T3][T4]...
 
 Health:

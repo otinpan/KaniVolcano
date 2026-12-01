@@ -13,7 +13,7 @@ impl Scene for TutorialScene {
     fn on_enter(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         context.set_skybox("ghost_skybox")?;
         let camera = context.spawn();
-        context.add_component(camera, Transform::default());
+        context.add_component(camera, TransformComponent { transform: Transform::default() });
         Ok(())
     }
 
@@ -75,7 +75,7 @@ let scene_id: SceneId = context.scene_id();
 
 ### `despawn_scene_owned_entities()`
 
-Despawns all entities that have `SceneOwned` with the current scene's `SceneId`.
+Despawns all entities that have `SceneOwnedComponent` with the current scene's `SceneId`.
 
 ```rust
 let deleted_count: usize = context.despawn_scene_owned_entities();
@@ -110,7 +110,7 @@ context.add_fixed_update_system("physics", PhysicsSystem);
 ```
 
 
-`SceneContext::spawn()` automatically adds `SceneOwned` to the created entity.
+`SceneContext::spawn()` automatically adds `SceneOwnedComponent` to the created entity.
 
 ## `UpdateContext`
 
@@ -145,5 +145,5 @@ It provides:
 
 Use it for actions triggered by input, such as spawning or despawning objects.
 
-Entities spawned from `CommandContext` are not automatically marked as scene-owned. If they should be removed when the scene exits, add `SceneOwned` manually.
+Entities spawned from `CommandContext` are not automatically marked as scene-owned. If they should be removed when the scene exits, add `SceneOwnedComponent` manually.
 

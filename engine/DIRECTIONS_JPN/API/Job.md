@@ -20,25 +20,25 @@ fiber の切り替えはアプリケーション側で行います。ただし�
 
 ## 使用例
 
-`Rotator` component が付与されたすべてのオブジェクトを、並列に回転させる `ParallelRotatorSystem` の例です。エンジンが提供する `Rotator` は、次のように回転速度を保持します。
+`RotatorComponent` component が付与されたすべてのオブジェクトを、並列に回転させる `ParallelRotatorSystem` の例です。エンジンが提供する `RotatorComponent` は、次のように回転速度を保持します。
 
 ```rust
 use cgmath::Vector3;
 use kani_volcano_engine::Component;
 
-pub struct Rotator {
+pub struct RotatorComponent {
     pub speed: Vector3<f32>,
 }
 
-impl Component for Rotator {}
+impl Component for RotatorComponent {}
 ```
 
-以下の例では、エンジンが提供する `Rotator` を import して使います。
+以下の例では、エンジンが提供する `RotatorComponent` を import して使います。
 
 ```rust
+use kani_volcano_engine::TransformComponent;
 use anyhow::Result;
-use kani_volcano_engine::{EntityApi, JobApi, Rotator, TimeApi, UpdateContext, UpdateSystem};
-use kani_volcano_math::Transform;
+use kani_volcano_engine::{EntityApi, JobApi, RotatorComponent, TimeApi, UpdateContext, UpdateSystem};
 
 #[derive(Default)]
 pub struct ParallelCalculatorSystem {}
@@ -49,7 +49,7 @@ impl UpdateSystem for ParallelCalculatorSystem {
         let jobs = context.job_system()?;
         let dt = context.delta_seconds();
 
-        let mut entries: Vec<_> = context.query2_mut::<Transform, Rotator>().collect();
+        let mut entries: Vec<_> = context.query2_mut::<TransformComponent, RotatorComponent>().collect();
 
         unsafe {
             jobs.scope(|scope| -> Result<()> {
@@ -62,7 +62,7 @@ impl UpdateSystem for ParallelCalculatorSystem {
                     scope.spawn(&group, "rotate_chunk", move || {
                         // このクロージャは Worker 上で実行される。
                         for (_, transform, rotator) in chunk {
-                            transform.rotate(rotator.speed * dt);
+                            transform.transform.rotate(rotator.speed * dt);
                         }
                     })?;
                 }
@@ -164,7 +164,8 @@ let segments: Vec<JobRunSegment> =
 use super::{UpdateContext, UpdateSystem};
 use crate::{
     AssetApi, EntityApi, EntityId, FontAssetId, JobApi, JobRunSegment, Material, MeshAssetId,
-    MeshRenderer, ObjectApi, SceneId, SceneOwned, Text, TextPipeline, Visibility,
+    MeshRendererComponent, ObjectApi, SceneId, SceneOwnedComponent, TextComponent, TextPipeline, VisibilityComponent,
+    TransformComponent,
 };
 use anyhow::{Result, ensure};
 use cgmath::{vec2, vec3};
@@ -245,7 +246,7 @@ impl ThreadProfilerSystem {
     fn tag(context: &mut UpdateContext<'_>, id: EntityId, scene_id: Option<SceneId>) {
         context.set_tags(id, ["ThreadProfiler"]);
         if let Some(scene_id) = scene_id {
-            context.add_component(id, SceneOwned { scene_id });
+            context.add_component(id, SceneOwnedComponent { scene_id });
         }
     }
 
@@ -279,10 +280,10 @@ impl ThreadProfilerSystem {
     ) -> Result<()> {
         let existing = pool.get(*used).copied().filter(|id| {
             context
-                .get_component::<MeshRenderer>(*id)
+                .get_component::<MeshRendererComponent>(*id)
                 .is_some_and(|renderer| renderer.asset_id == Some(mesh))
-                && context.has_component::<Transform>(*id)
-                && context.has_component::<Visibility>(*id)
+                && context.has_component::<TransformComponent>(*id)
+                && context.has_component::<VisibilityComponent>(*id)
         });
         let id = if let Some(id) = existing {
             id
@@ -299,18 +300,18 @@ impl ThreadProfilerSystem {
             id
         };
         // Ui2D uses position.yz and scale.yz; its vertex shader ignores rotation.
-        *context.get_component_mut::<Transform>(id).unwrap() = Transform {
+        context.get_component_mut::<TransformComponent>(id).unwrap().transform = Transform {
             position: vec3(0.0, center.x, center.y),
             scale: vec3(1.0, size.x, size.y),
             ..Transform::default()
         };
         context
-            .get_component_mut::<MeshRenderer>(id)
+            .get_component_mut::<MeshRendererComponent>(id)
             .unwrap()
             .material
             .color = color;
         context
-            .get_component_mut::<Visibility>(id)
+            .get_component_mut::<VisibilityComponent>(id)
             .unwrap()
             .is_visible = true;
         *used += 1;
@@ -328,9 +329,9 @@ impl ThreadProfilerSystem {
         font_size: f32,
     ) {
         let id = if let Some(id) = self.labels.get(*used).copied().filter(|id| {
-            context.has_component::<Text>(*id)
-                && context.has_component::<Transform>(*id)
-                && context.has_component::<Visibility>(*id)
+            context.has_component::<TextComponent>(*id)
+                && context.has_component::<TransformComponent>(*id)
+                && context.has_component::<VisibilityComponent>(*id)
         }) {
             id
         } else {
@@ -339,11 +340,11 @@ impl ThreadProfilerSystem {
             }
             let id = context.spawn();
             Self::tag(context, id, self.scene_id);
-            context.add_component(id, Transform::default());
-            context.add_component(id, Visibility::default());
+            context.add_component(id, TransformComponent { transform: Transform::default() });
+            context.add_component(id, VisibilityComponent::default());
             context.add_component(
                 id,
-                Text {
+                TextComponent {
                     content: String::new(),
                     font,
                     font_size,
@@ -360,7 +361,7 @@ impl ThreadProfilerSystem {
             }
             id
         };
-        let text = context.get_component_mut::<Text>(id).unwrap();
+        let text = context.get_component_mut::<TextComponent>(id).unwrap();
         if text.content != content {
             text.content = content;
         }
@@ -368,9 +369,9 @@ impl ThreadProfilerSystem {
         text.font_size = font_size;
         text.line_height = font_size;
         // TextUi2D anchors use XY, with positive Y downward (unlike Ui2D rectangles).
-        context.get_component_mut::<Transform>(id).unwrap().position = vec3(x, -y, 0.0);
+        context.get_component_mut::<TransformComponent>(id).unwrap().transform.position = vec3(x, -y, 0.0);
         context
-            .get_component_mut::<Visibility>(id)
+            .get_component_mut::<VisibilityComponent>(id)
             .unwrap()
             .is_visible = true;
         *used += 1;
@@ -378,7 +379,7 @@ impl ThreadProfilerSystem {
 
     fn hide_unused(context: &mut UpdateContext<'_>, pool: &[EntityId], used: usize) {
         for &id in &pool[used..] {
-            if let Some(visibility) = context.get_component_mut::<Visibility>(id) {
+            if let Some(visibility) = context.get_component_mut::<VisibilityComponent>(id) {
                 visibility.is_visible = false;
             }
         }
@@ -615,10 +616,10 @@ impl Scene for ParallelCalculatorScene {
 impl ParallelCalculatorScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
-        context.add_component(camera, Transform::default());
+        context.add_component(camera, TransformComponent { transform: Transform::default() });
         let success = context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 up: vec3(0.0, 0.0, 1.0),
                 // A valid initial direction is needed before CameraSystem's first update.
                 target: vec3(-1.0, 0.0, 0.0),
@@ -631,7 +632,7 @@ impl ParallelCalculatorScene {
         );
 
         if !success {
-            Err(anyhow!("failed to create Camera"))
+            Err(anyhow!("failed to create CameraComponent"))
         } else {
             Ok(())
         }
@@ -665,7 +666,7 @@ impl ParallelCalculatorScene {
         )?;
 
         self.main_cube = Some(cube);
-        if let Some(visibility) = context.get_component_mut::<Visibility>(cube) {
+        if let Some(visibility) = context.get_component_mut::<VisibilityComponent>(cube) {
             visibility.is_visible = false;
         }
         Ok(())
@@ -675,16 +676,16 @@ impl ParallelCalculatorScene {
         for _ in 0..100_000 {
             let entity = context.spawn();
 
-            context.add_component(entity, Transform::default());
+            context.add_component(entity, TransformComponent { transform: Transform::default() });
             context.add_component(
                 entity,
-                Rotator {
+                RotatorComponent {
                     speed: vec3(60.0, 0.0, 0.0),
                 },
             );
             context.add_component(
                 entity,
-                SceneOwned {
+                SceneOwnedComponent {
                     scene_id: self.scene_id,
                 },
             );
@@ -723,14 +724,14 @@ impl ParallelCalculatorScene {
             )?;
             context.add_component(
                 obj,
-                Rotator {
+                RotatorComponent {
                     speed: vec3(rot, 0.0, 0.0),
                 },
             );
             context.set_tags(obj, ["rotator"]);
             context.add_component(
                 obj,
-                SceneOwned {
+                SceneOwnedComponent {
                     scene_id: self.scene_id,
                 },
             );
@@ -773,7 +774,7 @@ impl ParallelCalculatorScene {
                 1.0,
                 None,
             )?;
-            if let Some(visibility) = context.get_component_mut::<Visibility>(entity) {
+            if let Some(visibility) = context.get_component_mut::<VisibilityComponent>(entity) {
                 visibility.is_visible = false;
             }
             mesh_entities.push(entity);

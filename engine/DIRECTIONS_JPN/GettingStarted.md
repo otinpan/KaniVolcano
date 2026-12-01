@@ -56,14 +56,16 @@ impl Scene for TutorialScene{
         // Component付与
         context.add_component(
             camera,
-            Transform{
-                position: vec3(1.0,0.0,0.0),
-                ..Default::default()
+            TransformComponent {
+                transform: Transform{
+                    position: vec3(1.0,0.0,0.0),
+                    ..Default::default()
+                },
             }
         );
         context.add_component(
             camera,
-            Camera{
+            CameraComponent{
                 target: vec3(-5.0,0.0,0.0),
                 up: vec3(0.0,0.0,1.0),
                 fov_y: 45.0,
@@ -103,14 +105,16 @@ let camera=context.spwan();
 ```rust
 context.add_component(
     camera,
-    Transform{
-        position: vec3(1.0,0.0,0.0),
-        ..Default::default()
+    TransformComponent {
+        transform: Transform{
+            position: vec3(1.0,0.0,0.0),
+            ..Default::default()
+        },
     }
 );
 context.add_component(
     camera,
-    Camera{
+    CameraComponent{
         target: vec3(-5.0,0.0,0.0),
         up: vec3(0.0,0.0,1.0),
         fov_y: 45.0,
@@ -121,7 +125,7 @@ context.add_component(
     },
 );
 ```
-`add_component(entity, component)`でEntityに対してComponentを付与します。カメラは`Transform`コンポーネントと`Camera`コンポーネントを持つ必要があります。この2つを持って初めてカメラとして画面を描画するのです。これは、このエンジンが`Transform`と`Camera`コンポーネントを持つ、Entityの座標情報から画面の見方をVulkanに伝えているからです。
+`add_component(entity, component)`でEntityに対してComponentを付与します。カメラは`TransformComponent`コンポーネントと`CameraComponent`コンポーネントを持つ必要があります。この2つを持って初めてカメラとして画面を描画するのです。これは、このエンジンが`TransformComponent`と`CameraComponent`コンポーネントを持つ、Entityの座標情報から画面の見方をVulkanに伝えているからです。
 main関数に作ったSceneを加えましょう。
 ```rust
 fn main()  -> Result<()>{
@@ -294,7 +298,7 @@ fn on_enter(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
 
 
 ### カメラの操作
-次にカメラを動かしてみましょう。カメラは`Camera`と`Transform`コンポーネントを持っています。本来ならこれらに対してSystemを作る必要がありますが、KaniVolcanoはデフォルトでカメラのシステムを用意しています。
+次にカメラを動かしてみましょう。カメラは`CameraComponent`と`TransformComponent`コンポーネントを持っています。本来ならこれらに対してSystemを作る必要がありますが、KaniVolcanoはデフォルトでカメラのシステムを用意しています。
 ```rust
 fn on_enter(&mut self, context: &mut SceneContext<'_>) -> Result<()>{
     ...
@@ -322,7 +326,7 @@ impl Component for MoveComponent{
 }
 ```
 
-次に`MoveSystem`を作ります。Systemには`UpdateSystem`トレイトを実装させます。今回`MoveSystem`は`Transform`と`MoveComponent`というコンポーネントを持つEntityに対して動作を定義します。下の例では、ただ`MoveComponent`が持つ速度に対して、等速直線運動をさせます。
+次に`MoveSystem`を作ります。Systemには`UpdateSystem`トレイトを実装させます。今回`MoveSystem`は`TransformComponent`と`MoveComponent`というコンポーネントを持つEntityに対して動作を定義します。下の例では、ただ`MoveComponent`が持つ速度に対して、等速直線運動をさせます。
 
 ```rust
 #[derive(Clone, Debug)]
@@ -332,9 +336,9 @@ impl UpdateSystem for MoveSystem{
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()>{
         let delta_time=context.delta_seconds();
 
-        for (_,transform_c,move_c) in context.query2_mut_mut::<Transform,MoveComponent>(){
+        for (_,transform_c,move_c) in context.query2_mut_mut::<TransformComponent,MoveComponent>(){
             let delta=move_c.velocity*delta_time;
-            transform_c.translate(delta);
+            transform_c.transform.translate(delta);
         }
         Ok(())
     }
@@ -545,7 +549,7 @@ fn load_assets(app: &mut App) -> Result<()>{
 use cgmath::{vec3,vec2};
 use anyhow::{Result};
 use kani_volcano_engine::prelude::*;
-use kani_volcanomath::Transform;
+use kani_volcano_math::Transform;
 use winit::keyboard::KeyCode;
 use crate::{MoveComponent, MoveSystem};
 
@@ -583,14 +587,16 @@ impl TutorialScene{
         let camera=context.spawn();
         context.add_component(
             camera,
-            Transform{
-                position: vec3(0.0,0.0,0.0),
-                ..Default::default()
+            TransformComponent {
+                transform: Transform{
+                    position: vec3(0.0,0.0,0.0),
+                    ..Default::default()
+                },
             }
         );
         context.add_component(
             camera,
-            Camera{
+            CameraComponent{
                 target: vec3(-5.0,0.0,0.0),
                 up: vec3(0.0,0.0,1.0),
                 fov_y: 45.0,
@@ -789,8 +795,8 @@ impl Component for MoveComponent{
 
 `move_system.rs`
 ```rust
+use kani_volcano_engine::TransformComponent;
 use kani_volcano_engine::*;
-use kani_volcano_math::Transform;
 use anyhow::{Result};
 use crate::{MoveComponent};
 
@@ -802,9 +808,9 @@ impl UpdateSystem for MoveSystem{
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()>{
         let delta_time=context.delta_seconds();
 
-        for (_,transform_c,move_c) in context.query2_mut_mut::<Transform,MoveComponent>(){
+        for (_,transform_c,move_c) in context.query2_mut_mut::<TransformComponent,MoveComponent>(){
             let delta=move_c.velocity*delta_time;
-            transform_c.translate(delta);
+            transform_c.transform.translate(delta);
         }
         Ok(())
     }

@@ -11,7 +11,7 @@ Audio is emitted from an Emitter, routed through one or more Buses, mixed togeth
 This engine uses ECS. By attaching audio-related Components to Entities and playing audio, the Audio System handles sound playback.
 
 ```rust
-pub struct AudioSource{
+pub struct AudioSourceComponent{
     pub audio: AudioAssetId,
     pub emitter: Option<AudioEmitterId>,
     pub settings: PlaybackSettings,
@@ -48,10 +48,10 @@ You can choose whether to play audio from an Emitter attached to an Entity, thro
 
 ## Creating Buses and Emitters
 
-Let's take another look at the `AudioSource` Component.
+Let's take another look at the `AudioSourceComponent` Component.
 
 ```rust
-pub struct AudioSource{
+pub struct AudioSourceComponent{
     pub audio: AudioAssetId,
     pub emitter: Option<AudioEmitterId>,
     pub settings: PlaybackSettings,
@@ -229,14 +229,14 @@ The relationship between Emitters and Buses can be illustrated as follows:
 ## Loading Audio
 
 ```rust
-pub struct AudioSource{
+pub struct AudioSourceComponent{
     pub audio: AudioAssetId,
     pub emitter: Option<AudioEmitterId>,
     pub settings: PlaybackSettings,
 }
 ```
 
-The `audio` field of the `AudioSource` Component must specify the ID of a loaded Audio asset.
+The `audio` field of the `AudioSourceComponent` Component must specify the ID of a loaded Audio asset.
 
 Audio can be loaded synchronously from `app` using `load_audio()`, or asynchronously using `request_load_audio()`.
 
@@ -250,7 +250,7 @@ let audio_id=context.request_load_audio("neko", "assets/sounds/sample_sound.mp3"
 
 ## Playback and Stopping
 
-By attaching an `AudioSource` Component to an Entity, the Entity is given the ability to emit sound.
+By attaching an `AudioSourceComponent` Component to an Entity, the Entity is given the ability to emit sound.
 
 However, the audio will not start playing automatically.
 
@@ -301,7 +301,7 @@ fn resume(&mut self, playback: AudioPlaybackId, fade_seconds: f32)
 
 ## Changing Emitter and Bus Settings
 
-You may want to dynamically adjust volume and panning depending on the positional relationship between the player and an object that emits sound, such as an Entity with an `AudioSource`.
+You may want to dynamically adjust volume and panning depending on the positional relationship between the player and an object that emits sound, such as an Entity with an `AudioSourceComponent`.
 
 You can change these values using APIs such as `set_bus_volume()` and `set_emitter_panning()`.
 
@@ -513,7 +513,7 @@ impl Scene for AudioScene {
 }
 ```
 
-The remaining implementation follows the same structure: Buses are created first, Emitters are connected to those Buses, and Entities with `AudioSource` Components use the Emitters to produce sound.
+The remaining implementation follows the same structure: Buses are created first, Emitters are connected to those Buses, and Entities with `AudioSourceComponent` Components use the Emitters to produce sound.
 
 The example creates one direct Sub Bus and several Reverb Buses for each Emitter. The Reverb Buses represent different materials such as water, wood, and steel.
 

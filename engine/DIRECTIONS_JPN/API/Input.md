@@ -40,7 +40,7 @@ let forward: bool = context.key_down(KeyCode::KeyW);
 
 ```rust
 if context.key_down(KeyCode::KeyW) {
-    transform.position.x += 1.0 * context.delta_seconds();
+    transform.transform.position.x += 1.0 * context.delta_seconds();
 }
 ```
 
@@ -217,12 +217,12 @@ impl UpdateSystem for PlayerMoveSystem {
         let move_left = context.key_down(KeyCode::KeyA);
         let move_right = context.key_down(KeyCode::KeyD);
 
-        for (_, transform) in context.query1_mut::<Transform>() {
+        for (_, transform) in context.query1_mut::<TransformComponent>() {
             if move_left {
-                transform.position.y -= speed * dt;
+                transform.transform.position.y -= speed * dt;
             }
             if move_right {
-                transform.position.y += speed * dt;
+                transform.transform.position.y += speed * dt;
             }
         }
 

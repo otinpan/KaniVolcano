@@ -12,14 +12,16 @@ impl Scene for TutorialScene{
         let camera=context.spawn();
         context.add_component(
             camera,
-            Transform{
-                position: vec3(5.0,0.0,0.0),
-                ..Default::default()
+            TransformComponent {
+                transform: Transform{
+                    position: vec3(5.0,0.0,0.0),
+                    ..Default::default()
+                },
             }
         );
         context.add_component(
             camera,
-            Camera{
+            CameraComponent{
                 target: vec3(0.0,0.0,0.0),
                 fov_y: 45.0,
                 near: 0.1, // if objects are within `near`, they are not rendered.
@@ -74,7 +76,7 @@ impl Command for CreateRectangleCommand{
         )?;
         context.add_component(
             rectangle,
-            SceneOwned{
+            SceneOwnedComponent{
                 scene_id: self.scene_id,
             }
         );
@@ -109,13 +111,13 @@ let scene_id: SceneId=context.scene_id();
 ```
 
 ### `despawn_scene_owned_entities()`
-`SceneOwned`コンポーネントが付いていて、かつその`SceneId`がこのSceneのものと一致しているEntityをすべて削除します。
+`SceneOwnedComponent`コンポーネントが付いていて、かつその`SceneId`がこのSceneのものと一致しているEntityをすべて削除します。
 ```rust
 let deleted_num: usize=context.despawn_scene_owned_entities()
 ```
 
 ### `delete_scene_owned()`
-Entityから`SceneOwned`コンポーネントを削除します
+Entityから`SceneOwnedComponent`コンポーネントを削除します
 ```rust
 context.delete_scene_owned(entity)
 ```
@@ -155,7 +157,7 @@ context.add_fixed_update_system("physics", PhysicsSystem);
 
 
 ### EntityAPI
-EntityAPIを使うことが出来ます。ただ、EntityAPIで使える`spaw()`は`SceneContext`で呼ぶ場合は、自動的に`SceneOwned`が付与されます。
+EntityAPIを使うことが出来ます。ただ、EntityAPIで使える`spaw()`は`SceneContext`で呼ぶ場合は、自動的に`SceneOwnedComponent`が付与されます。
 
 
 ## `UpdateContext`

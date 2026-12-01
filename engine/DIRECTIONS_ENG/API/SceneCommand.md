@@ -39,10 +39,10 @@ impl Scene for BasicFieldScene {
 impl BasicFieldScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
-        context.add_component(camera, Transform::default());
+        context.add_component(camera, TransformComponent { transform: Transform::default() });
         let success = context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 target: vec3(0.0, 0.0, 0.0),
                 fov_y: 45.0,
                 near: 0.1,
@@ -53,7 +53,7 @@ impl BasicFieldScene {
         );
 
         if !success {
-            Err(anyhow!("failed to create Camera"))
+            Err(anyhow!("failed to create CameraComponent"))
         } else {
             Ok(())
         }
@@ -116,6 +116,6 @@ In this example, pressing `Space` in `BasicFieldScene` changes the current scene
 ![](../../../assets/tutorial_basic_field_scene.png)
 ![](../../../assets/tutorial_basic_3d_scene.png)
 
-When the scene changes, the `UpdateSystem`s and input `Command` bindings registered by the previous scene are reset. Entities with a `SceneOwned` component are also despawned by the default `Scene::on_exit()` implementation.
+When the scene changes, the `UpdateSystem`s and input `Command` bindings registered by the previous scene are reset. Entities with a `SceneOwnedComponent` component are also despawned by the default `Scene::on_exit()` implementation.
 
 If you override `on_exit()` in your own scene, the default implementation is replaced. In that case, call `context.despawn_scene_owned_entities()` manually if the scene-owned entities should be removed.

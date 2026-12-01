@@ -1,4 +1,23 @@
 # KaniVolcanoで使用されるデータ型
+
+### `Transform`と`TransformComponent`
+
+`kani_volcano_math::Transform`は座標・回転・拡大率を表すデータ型です。Entityに付与するときは、`TransformComponent`で包みます。`spawn_model()`や`spawn_gltf_model()`の引数には、引き続き`Transform`を渡します。
+
+```rust
+use kani_volcano_engine::{EntityApi, TransformComponent};
+use kani_volcano_math::Transform;
+
+context.add_component(entity, TransformComponent {
+    transform: Transform::default(),
+})?;
+if let Some(component) = context.get_component_mut::<TransformComponent>(entity) {
+    component.transform.position.x += 1.0;
+}
+```
+
+glTFのnodeには`NodeTransformComponent`を使用し、`TransformSystem`が親子関係から`GlobalTransformComponent`のワールド行列を更新します。
+
 ### `MeshAssetId`
 `MeshAssetId`はKaniVolcanoが内部にもつ`MeshAsset`の識別子です。
 ```rust
@@ -126,12 +145,12 @@ context.bind_input_command(
 );
 ```
 
-### `SceneOwned`
-`SceneOwned`は、そのEntityがどのSceneで作られたかを表すComponentです。
+### `SceneOwnedComponent`
+`SceneOwnedComponent`は、そのEntityがどのSceneで作られたかを表すComponentです。
 `SceneContext::spawn()`で作られたEntityには自動で付与されます。
 
 ```rust
-SceneOwned {
+SceneOwnedComponent {
     scene_id,
 }
 ```
@@ -140,18 +159,18 @@ Scene終了時に`despawn_scene_owned_entities()`を呼ぶと、同じ`SceneId`�
 
 ### `SceneId`
 `SceneId`は、Sceneを識別するためのIDです。
-`SceneOwned`の中に保存され、EntityがどのSceneに属しているかを判定するために使われます。
+`SceneOwnedComponent`の中に保存され、EntityがどのSceneに属しているかを判定するために使われます。
 
 ```rust
 let scene_id = context.scene_id();
 ```
 
-Command内で作成したEntityをScene終了時に削除したい場合は、`SceneOwned`を手動で追加するときに使います。
+Command内で作成したEntityをScene終了時に削除したい場合は、`SceneOwnedComponent`を手動で追加するときに使います。
 
 ```rust
 context.add_component(
     entity,
-    SceneOwned {
+    SceneOwnedComponent {
         scene_id,
     },
 );

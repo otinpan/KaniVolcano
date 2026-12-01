@@ -28,7 +28,7 @@ let delta_time: f32 = context.delta_seconds();
 let speed = 2.0;
 let delta_time = context.delta_seconds();
 
-transform.position.x += speed * delta_time;
+transform.transform.position.x += speed * delta_time;
 ```
 
 このように書くことで、フレームレートが高い環境でも低い環境でも、ほぼ同じ速度で移動します。
@@ -48,7 +48,7 @@ let elapsed: f32 = context.elapsed_seconds();
 let t = context.elapsed_seconds();
 let y = t.sin();
 
-transform.position.y = y;
+transform.transform.position.y = y;
 ```
 
 ## UpdateSystemで使う例
@@ -71,8 +71,8 @@ impl UpdateSystem for MoveSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
         let delta_time = context.delta_seconds();
 
-        for (_, transform, mover) in context.query2_mut::<Transform, MoveComponent>() {
-            transform.position += mover.velocity * delta_time;
+        for (_, transform, mover) in context.query2_mut::<TransformComponent, MoveComponent>() {
+            transform.transform.position += mover.velocity * delta_time;
         }
 
         Ok(())
@@ -91,8 +91,8 @@ impl UpdateSystem for RotatorSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
         let delta_time = context.delta_seconds();
 
-        for (_, transform, rotator) in context.query2_mut::<Transform, Rotator>() {
-            transform.rotate(rotator.speed * delta_time);
+        for (_, transform, rotator) in context.query2_mut::<TransformComponent, RotatorComponent>() {
+            transform.transform.rotate(rotator.speed * delta_time);
         }
 
         Ok(())

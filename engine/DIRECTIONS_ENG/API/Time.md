@@ -22,7 +22,7 @@ Use it for frame-rate independent movement, rotation, and animation.
 let speed = 2.0;
 let delta_time = context.delta_seconds();
 
-transform.position.x += speed * delta_time;
+transform.transform.position.x += speed * delta_time;
 ```
 
 ## `elapsed_seconds()`
@@ -37,7 +37,7 @@ Use it for timers and time-based animation.
 
 ```rust
 let t = context.elapsed_seconds();
-transform.position.y = t.sin();
+transform.transform.position.y = t.sin();
 ```
 
 ## Example
@@ -47,8 +47,8 @@ impl UpdateSystem for MoveSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
         let delta_time = context.delta_seconds();
 
-        for (_, transform, mover) in context.query2_mut::<Transform, MoveComponent>() {
-            transform.position += mover.velocity * delta_time;
+        for (_, transform, mover) in context.query2_mut::<TransformComponent, MoveComponent>() {
+            transform.transform.position += mover.velocity * delta_time;
         }
 
         Ok(())

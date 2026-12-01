@@ -6,7 +6,7 @@ It is available from `SceneContext`, `UpdateContext`, and `CommandContext`.
 
 ```rust
 let entity = context.spawn();
-context.add_component(entity, Transform::default())?;
+context.add_component(entity, TransformComponent { transform: Transform::default() })?;
 ```
 
 An entity is only an ID. It gains behavior and state through components.
@@ -19,7 +19,7 @@ let entity: EntityId = context.spawn();
 
 Creates a new entity.
 
-When called from `SceneContext`, `spawn()` automatically adds `SceneOwned`.
+When called from `SceneContext`, `spawn()` automatically adds `SceneOwnedComponent`.
 
 ```rust
 let removed: bool = context.despawn(entity);
@@ -44,11 +44,11 @@ let count: usize = context.entity_count();
 ## Components
 
 ```rust
-context.add_component(entity, Transform::default())?;
-let transform = context.get_component::<Transform>(entity);
-let transform = context.get_component_mut::<Transform>(entity);
-let has = context.has_component::<Transform>(entity);
-let removed = context.remove_component::<Transform>(entity);
+context.add_component(entity, TransformComponent { transform: Transform::default() })?;
+let transform = context.get_component::<TransformComponent>(entity);
+let transform = context.get_component_mut::<TransformComponent>(entity);
+let has = context.has_component::<TransformComponent>(entity);
+let removed = context.remove_component::<TransformComponent>(entity);
 ```
 
 `add_component()` returns `Result<()>` and replaces an existing component of the same type. Invalid entities or assets return an error without changing the old component. For asset-owning components, it retains new assets before releasing the old references; manual retain/release is unnecessary.
@@ -57,9 +57,9 @@ let removed = context.remove_component::<Transform>(entity);
 
 ### Mutable Access Restrictions
 
-`get_component_mut()` and `get_component_pool_mut()` return `None` for `MeshRenderer`, `PendingPrimitiveMesh`, and `GltfModelRoot`. Queries requesting mutable access to these types return an empty iterator.
+`get_component_mut()` and `get_component_pool_mut()` return `None` for `MeshRendererComponent`, `PendingPrimitiveMeshComponent`, and `GltfModelRootComponent`. Queries requesting mutable access to these types return an empty iterator.
 
-Read-only access remains available, including `query2_mut::<Transform, MeshRenderer>()`. Use `set_material()` to change materials or `add_component()` to replace a whole component.
+Read-only access remains available, including `query2_mut::<TransformComponent, MeshRendererComponent>()`. Use `set_material()` to change materials or `add_component()` to replace a whole component.
 
 Direct low-level access to `World` or `Resources` bypasses this reference management and these restrictions.
 
@@ -68,29 +68,29 @@ Direct low-level access to `World` or `Resources` bypasses this reference manage
 Queries iterate over entities with specific components.
 
 ```rust
-for (entity, transform) in context.query1::<Transform>() {
-    log::debug!("{entity:?}: {:?}", transform.position);
+for (entity, transform) in context.query1::<TransformComponent>() {
+    log::debug!("{entity:?}: {:?}", transform.transform.position);
 }
 ```
 
 ```rust
-for (_, transform) in context.query1_mut::<Transform>() {
-    transform.position.y += 1.0;
+for (_, transform) in context.query1_mut::<TransformComponent>() {
+    transform.transform.position.y += 1.0;
 }
 ```
 
 ```rust
 let delta_seconds = context.delta_seconds();
-for (_, transform, rotator) in context.query2_mut::<Transform, Rotator>() {
-    transform.rotate(rotator.speed * delta_seconds);
+for (_, transform, rotator) in context.query2_mut::<TransformComponent, RotatorComponent>() {
+    transform.transform.rotate(rotator.speed * delta_seconds);
 }
 ```
 
 Use `query2_mut_mut()` when both component types must be mutable.
 
 ```rust
-for (_, transform, camera) in context.query2_mut_mut::<Transform, Camera>() {
-    camera.target = transform.position;
+for (_, transform, camera) in context.query2_mut_mut::<TransformComponent, CameraComponent>() {
+    camera.target = transform.transform.position;
 }
 ```
 
@@ -140,12 +140,12 @@ let mesh_asset_id: Option<MeshAssetId> = context.mesh_asset_id(entity);
 ```
 ## Context Difference
 
-`SceneContext::spawn()` automatically adds `SceneOwned`.
+`SceneContext::spawn()` automatically adds `SceneOwnedComponent`.
 
-`UpdateContext` and `CommandContext` use the default `spawn()`, so they do not add `SceneOwned` automatically.
+`UpdateContext` and `CommandContext` use the default `spawn()`, so they do not add `SceneOwnedComponent` automatically.
 
-If a command-created entity should be removed when the scene exits, add `SceneOwned` manually.
+If a command-created entity should be removed when the scene exits, add `SceneOwnedComponent` manually.
 
 ```rust
-context.add_component(entity, SceneOwned { scene_id })?;
+context.add_component(entity, SceneOwnedComponent { scene_id })?;
 ```

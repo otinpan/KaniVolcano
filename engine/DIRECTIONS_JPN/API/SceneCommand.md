@@ -39,10 +39,10 @@ impl Scene for BasicFieldScene {
 impl BasicFieldScene {
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
-        context.add_component(camera, Transform::default());
+        context.add_component(camera, TransformComponent { transform: Transform::default() });
         let success = context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 target: vec3(0.0, 0.0, 0.0),
                 fov_y: 45.0,
                 near: 0.1,
@@ -53,7 +53,7 @@ impl BasicFieldScene {
         );
 
         if !success {
-            Err(anyhow!("failed to create Camera"))
+            Err(anyhow!("failed to create CameraComponent"))
         } else {
             Ok(())
         }
@@ -115,5 +115,5 @@ impl Command for ChangeSceneCommand {
 ![](../../../assets/tutorial_basic_field_scene.png)
 ![](../../../assets/tutorial_basic_3d_scene.png)
 
-遷移すると、前のSceneで登録されていた`UpdateSystem`や`Command`はリセットされます。また、`SceneOwned`のコンポーネントが付いたEntityはすべて削除されます。
+遷移すると、前のSceneで登録されていた`UpdateSystem`や`Command`はリセットされます。また、`SceneOwnedComponent`のコンポーネントが付いたEntityはすべて削除されます。
 

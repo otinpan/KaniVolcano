@@ -4,15 +4,16 @@ Entity APIは、ECS上のEntityを作成・削除し、Component、Name、Tagを
 `SceneContext`、`UpdateContext`、`CommandContext`から呼び出すことができます。
 
 ```rust
-use kani_volcano_engine::{EntityApi, Rotator};
+use kani_volcano_engine::TransformComponent;
+use kani_volcano_engine::{EntityApi, RotatorComponent};
 use kani_volcano_math::Transform;
 
 let entity = context.spawn();
 
-context.add_component(entity, Transform::default())?;
+context.add_component(entity, TransformComponent { transform: Transform::default() })?;
 context.add_component(
     entity,
-    Rotator {
+    RotatorComponent {
         speed: cgmath::vec3(0.0, 1.0, 0.0),
     },
 )?;
@@ -31,7 +32,7 @@ let entity: EntityId = context.spawn();
 ```
 
 新しいEntityを作成し、`EntityId`を返します。
-`SceneContext`で作成したEntityには、自動的に`SceneOwned` Componentが付与されます。
+`SceneContext`で作成したEntityには、自動的に`SceneOwnedComponent` Componentが付与されます。
 そのため、Sceneの終了時に`despawn_scene_owned_entities()`でまとめて削除できます。
 
 ### Entity削除
@@ -92,7 +93,7 @@ let count: usize = context.entity_count();
 ### Component追加
 
 ```rust
-context.add_component(entity, Transform::default())?;
+context.add_component(entity, TransformComponent { transform: Transform::default() })?;
 ```
 
 EntityにComponentを追加・上書きし、`Result<()>`を返します。Entityや参照先の資産が無効な場合はエラーになり、元のComponentは維持されます。
@@ -102,7 +103,7 @@ EntityにComponentを追加・上書きし、`Result<()>`を返します。Entit
 ### Component削除
 
 ```rust
-let removed: bool = context.remove_component::<Transform>(entity);
+let removed: bool = context.remove_component::<TransformComponent>(entity);
 ```
 
 Entityから指定した型のComponentを削除します。
@@ -111,7 +112,7 @@ Entityから指定した型のComponentを削除します。
 ### Component取得
 
 ```rust
-let transform: Option<&Transform> = context.get_component::<Transform>(entity);
+let transform: Option<&TransformComponent> = context.get_component::<TransformComponent>(entity);
 ```
 
 Entityが持つComponentを不変参照で取得します。
@@ -119,8 +120,8 @@ Entityが持つComponentを不変参照で取得します。
 ### Component変更
 
 ```rust
-if let Some(transform) = context.get_component_mut::<Transform>(entity) {
-    transform.position.x += 1.0;
+if let Some(transform) = context.get_component_mut::<TransformComponent>(entity) {
+    transform.transform.position.x += 1.0;
 }
 ```
 
@@ -129,7 +130,7 @@ Entityが持つComponentを可変参照で取得します。
 ### Componentの有無
 
 ```rust
-let has_transform: bool = context.has_component::<Transform>(entity);
+let has_transform: bool = context.has_component::<TransformComponent>(entity);
 ```
 
 Entityが指定した型のComponentを持っているかを確認します。
@@ -137,8 +138,8 @@ Entityが指定した型のComponentを持っているかを確認します。
 ### ComponentPool取得
 
 ```rust
-let pool = context.get_component_pool::<Transform>();
-let pool_mut = context.get_component_pool_mut::<Transform>();
+let pool = context.get_component_pool::<TransformComponent>();
+let pool_mut = context.get_component_pool_mut::<TransformComponent>();
 ```
 
 指定した型のComponentPoolを取得します。
@@ -146,9 +147,9 @@ let pool_mut = context.get_component_pool_mut::<Transform>();
 
 ### 可変アクセスの制限
 
-`MeshRenderer`・`PendingPrimitiveMesh`・`GltfModelRoot`は資産の参照管理が必要なため、`get_component_mut()`と`get_component_pool_mut()`は`None`を返します。これらを可変取得するqueryは空のiteratorを返します。
+`MeshRendererComponent`・`PendingPrimitiveMeshComponent`・`GltfModelRootComponent`は資産の参照管理が必要なため、`get_component_mut()`と`get_component_pool_mut()`は`None`を返します。これらを可変取得するqueryは空のiteratorを返します。
 
-読み取りは可能です。`query2_mut::<Transform, MeshRenderer>()`のように、管理対象を読み取り側に指定することもできます。Material変更は`set_material()`、Component全体の交換は`add_component()`を使用してください。
+読み取りは可能です。`query2_mut::<TransformComponent, MeshRendererComponent>()`のように、管理対象を読み取り側に指定することもできます。Material変更は`set_material()`、Component全体の交換は`add_component()`を使用してください。
 
 `World`や`Resources`を直接操作する低レベルAPIは、この参照管理と制限を迂回します。
 
@@ -160,28 +161,28 @@ System内で複数Entityをまとめて更新するときによく使います�
 ### 1種類のComponentを読む
 
 ```rust
-for (entity, transform) in context.query1::<Transform>() {
-    log::debug!("{entity:?}: {:?}", transform.position);
+for (entity, transform) in context.query1::<TransformComponent>() {
+    log::debug!("{entity:?}: {:?}", transform.transform.position);
 }
 ```
 
-`Transform`を持つEntityだけを列挙します。
+`TransformComponent`を持つEntityだけを列挙します。
 
 ### 1種類のComponentを変更する
 
 ```rust
-for (_, transform) in context.query1_mut::<Transform>() {
-    transform.position.y += 1.0;
+for (_, transform) in context.query1_mut::<TransformComponent>() {
+    transform.transform.position.y += 1.0;
 }
 ```
 
-`Transform`を持つEntityを列挙し、Componentを変更します。
+`TransformComponent`を持つEntityを列挙し、Componentを変更します。
 
 ### 2種類のComponentを読む
 
 ```rust
-for (entity, transform, camera) in context.query2::<Transform, Camera>() {
-    log::debug!("{entity:?}: {:?} {:?}", transform.position, camera.target);
+for (entity, transform, camera) in context.query2::<TransformComponent, CameraComponent>() {
+    log::debug!("{entity:?}: {:?} {:?}", transform.transform.position, camera.target);
 }
 ```
 
@@ -191,26 +192,26 @@ for (entity, transform, camera) in context.query2::<Transform, Camera>() {
 
 ```rust
 let delta_seconds = context.delta_seconds();
-for (_, transform, rotator) in context.query2_mut::<Transform, Rotator>() {
-    transform.rotate(rotator.speed * delta_seconds);
+for (_, transform, rotator) in context.query2_mut::<TransformComponent, RotatorComponent>() {
+    transform.transform.rotate(rotator.speed * delta_seconds);
 }
 ```
 
-`RotatorSystem`ではこの形で、`Rotator`を読みながら`Transform`を更新しています。
+`RotatorSystem`ではこの形で、`RotatorComponent`を読みながら`TransformComponent`を更新しています。
 
 ### 2種類のComponentを両方変更する
 
 ```rust
-for (_, transform, camera) in context.query2_mut_mut::<Transform, Camera>() {
-    transform.position.z += 1.0;
-    camera.target = transform.position;
+for (_, transform, camera) in context.query2_mut_mut::<TransformComponent, CameraComponent>() {
+    transform.transform.position.z += 1.0;
+    camera.target = transform.transform.position;
 }
 ```
 
-`CameraSystem`ではこの形で、`Transform`と`Camera`を同時に更新しています。
+`CameraSystem`ではこの形で、`TransformComponent`と`CameraComponent`を同時に更新しています。
 
 `query2_mut()`と`query2_mut_mut()`では、同じComponent型を2回指定することはできません。
-例えば`query2_mut::<Transform, Transform>()`のような呼び方はpanicします。
+例えば`query2_mut::<TransformComponent, TransformComponent>()`のような呼び方はpanicします。
 
 ## Name
 
@@ -264,7 +265,7 @@ let ok: bool = context.set_tags(entity, ["Object", "Enemy"]);
 ```
 
 EntityにTag一覧を設定します。
-内部では`Tags` Componentが追加されます。
+内部では`TagsComponent` Componentが追加されます。
 
 ### TagでEntityを探す
 
@@ -290,7 +291,7 @@ Entityから指定したTagを1つ削除します。
 let removed: bool = context.remove_tags(entity);
 ```
 
-Entityから`Tags` Componentごと削除します。
+Entityから`TagsComponent` Componentごと削除します。
 
 ### Tag付きEntityをすべて取得する
 
@@ -306,7 +307,7 @@ let tagged_entities: Vec<(String, EntityId)> = context.get_all_taged_entities();
 `EntityApi`自体の関数は、基本的に`SceneContext`、`UpdateContext`、`CommandContext`で同じように使えます。
 
 ただし、`SceneContext`の`spawn()`だけは特別です。
-`SceneContext`で作成したEntityには`SceneOwned`が自動付与されます。
+`SceneContext`で作成したEntityには`SceneOwnedComponent`が自動付与されます。
 
 ```rust
 fn on_enter(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
@@ -323,7 +324,7 @@ fn on_exit(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
 }
 ```
 
-もし、`SceneContext.spawn()`以外で`SceneOwned`を付与したい場合は、`SceneContext`から`scene_id()`を呼びだすことで、そのSceneのIdを得ることが出来ます。その後、Entityに`SceneOwned`コンポーネントを付与することで、EntityがScene特有のものになります。
+もし、`SceneContext.spawn()`以外で`SceneOwnedComponent`を付与したい場合は、`SceneContext`から`scene_id()`を呼びだすことで、そのSceneのIdを得ることが出来ます。その後、Entityに`SceneOwnedComponent`コンポーネントを付与することで、EntityがScene特有のものになります。
 ```rust
 context.bind_input_command(
     KeyCode::Digit1,
@@ -360,7 +361,7 @@ impl Command for CreateRectangleCommand{
         )?;
         context.add_component(
             rectangle,
-            SceneOwned{
+            SceneOwnedComponent{
                 scene_id: self.scene_id,
             }
         )?;
@@ -376,8 +377,8 @@ impl Command for CreateRectangleCommand{
 impl UpdateSystem for MoveSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
         let delta_seconds = context.delta_seconds();
-        for (_, transform, velocity) in context.query2_mut::<Transform, Velocity>() {
-            transform.position += velocity.value * delta_seconds;
+        for (_, transform, velocity) in context.query2_mut::<TransformComponent, Velocity>() {
+            transform.transform.position += velocity.value * delta_seconds;
         }
 
         Ok(())
@@ -408,8 +409,8 @@ impl Command for DespawnLastCommand {
 ```rust
 let entity = context.spawn();
 
-context.add_component(entity, Transform::default())?;
-context.add_component(entity, Visibility::default())?;
+context.add_component(entity, TransformComponent { transform: Transform::default() })?;
+context.add_component(entity, VisibilityComponent::default())?;
 context.set_name(entity, "Player");
 context.set_tags(entity, ["Object", "Player"]);
 ```
@@ -418,8 +419,8 @@ context.set_tags(entity, ["Object", "Player"]);
 
 ```rust
 let delta_seconds = context.delta_seconds();
-for (_, transform, rotator) in context.query2_mut::<Transform, Rotator>() {
-    transform.rotate(rotator.speed * delta_seconds);
+for (_, transform, rotator) in context.query2_mut::<TransformComponent, RotatorComponent>() {
+    transform.transform.rotate(rotator.speed * delta_seconds);
 }
 ```
 
@@ -427,7 +428,7 @@ for (_, transform, rotator) in context.query2_mut::<Transform, Rotator>() {
 
 ```rust
 if let Some(player) = context.find_entity_by_name("Player") {
-    if context.has_component::<Transform>(player) {
+    if context.has_component::<TransformComponent>(player) {
         log::debug!("Player has Transform");
     }
 }

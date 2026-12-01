@@ -80,15 +80,17 @@ impl Scene for TutorialScene {
 
         context.add_component(
             camera,
-            Transform {
-                position: vec3(1.0, 0.0, 0.0),
-                ..Default::default()
+            TransformComponent {
+                transform: Transform {
+                    position: vec3(1.0, 0.0, 0.0),
+                    ..Default::default()
+                },
             },
         );
 
         context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 target: vec3(-5.0, 0.0, 0.0),
                 up: vec3(0.0,0.0,1.0),
                 fov_y: 45.0,
@@ -326,12 +328,11 @@ pub struct MoveComponent {
 impl Component for MoveComponent {}
 ```
 
-Create a system that moves every entity with both `Transform` and `MoveComponent`.
+Create a system that moves every entity with both `TransformComponent` and `MoveComponent`.
 
 ```rust
 use anyhow::Result;
 use kani_volcano_engine::prelude::*;
-use kani_volcano_math::Transform;
 
 use crate::MoveComponent;
 
@@ -342,9 +343,9 @@ impl UpdateSystem for MoveSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
         let delta_time = context.delta_seconds();
 
-        for (_, transform, movement) in context.query2_mut_mut::<Transform, MoveComponent>() {
+        for (_, transform, movement) in context.query2_mut_mut::<TransformComponent, MoveComponent>() {
             let delta = movement.velocity * delta_time;
-            transform.translate(delta);
+            transform.transform.translate(delta);
         }
 
         Ok(())
@@ -383,7 +384,7 @@ fn add_update_systems(&mut self, context: &mut SceneContext<'_>) {
 }
 ```
 
-Now every entity with `Transform` and `MoveComponent` will move each frame.
+Now every entity with `TransformComponent` and `MoveComponent` will move each frame.
 
 ## Create a Command
 
@@ -610,15 +611,17 @@ impl TutorialScene {
 
         context.add_component(
             camera,
-            Transform {
-                position: vec3(0.0, 0.0, 0.0),
-                ..Default::default()
+            TransformComponent {
+                transform: Transform {
+                    position: vec3(0.0, 0.0, 0.0),
+                    ..Default::default()
+                },
             },
         );
 
         context.add_component(
             camera,
-            Camera {
+            CameraComponent {
                 target: vec3(-5.0, 0.0, 0.0),
                 up: vec3(0.0,0.0,1.0),
                 fov_y: 45.0,
@@ -784,7 +787,6 @@ impl Component for MoveComponent {}
 ```rust
 use anyhow::Result;
 use kani_volcano_engine::prelude::*;
-use kani_volcano_math::Transform;
 
 use crate::MoveComponent;
 
@@ -795,9 +797,9 @@ impl UpdateSystem for MoveSystem {
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
         let delta_time = context.delta_seconds();
 
-        for (_, transform, movement) in context.query2_mut_mut::<Transform, MoveComponent>() {
+        for (_, transform, movement) in context.query2_mut_mut::<TransformComponent, MoveComponent>() {
             let delta = movement.velocity * delta_time;
-            transform.translate(delta);
+            transform.transform.translate(delta);
         }
 
         Ok(())

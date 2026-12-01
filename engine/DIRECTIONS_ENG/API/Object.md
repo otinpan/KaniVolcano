@@ -54,10 +54,10 @@ context.spawn_model(
 
 `spawn_model()` attaches these components:
 
-- `Transform`
-- `MeshRenderer`
-- `Visibility`
-- `Tags`: `["Model", model_name]`
+- `TransformComponent`
+- `MeshRendererComponent`
+- `VisibilityComponent`
+- `TagsComponent`: `["Model", model_name]`
 
 The `Material.pipeline_key` must match the pipeline used when the model was loaded.
 
@@ -350,7 +350,7 @@ let ya = context.spawn_text_ui2d(
 
 ![](../../../assets/tutorial_font.png)
 
-You can also render text by adding a `Text` component to an entity.
+You can also render text by adding a `TextComponent` component to an entity.
 
 ```rust
 let font = context.font_asset_id("eng_font")?;
@@ -359,16 +359,18 @@ let hello_world = context.spawn();
 
 context.add_component(
     hello_world,
-    Transform {
-        position: vec3(0.0, 0.0, 0.0),
-        scale: vec3(1.0, 2.0, 0.0),
-        ..Default::default()
+    TransformComponent {
+        transform: Transform {
+            position: vec3(0.0, 0.0, 0.0),
+            scale: vec3(1.0, 2.0, 0.0),
+            ..Default::default()
+        },
     },
 )?;
 
 context.add_component(
     hello_world,
-    Text {
+    TextComponent {
         content: "Hello\nWorld".to_string(),
         font: font,
         font_size: 100.0,
@@ -444,7 +446,7 @@ Elements with higher draw order values are rendered on top of those with lower v
 
 Texture slots use `Option<TextureAssetId>`; `None` disables that texture. Change materials through `set_material()`, which retains new textures before releasing old references. Invalid assets or a pipeline incompatible with the mesh return an error and preserve the old Material.
 
-Direct mutable access to `MeshRenderer` and other asset-owning components is restricted. For glTF, change the primitive entity with a `MeshRenderer`, not the model root.
+Direct mutable access to `MeshRendererComponent` and other asset-owning components is restricted. For glTF, change the primitive entity with a `MeshRendererComponent`, not the model root.
 
 
 Materials determine the visual appearance and surface properties of objects when rendered.
@@ -518,7 +520,7 @@ context.spawn_primitive_from_mesh(
 )?;
 ```
 
-This reuses the mesh itself. The new entity can still have its own `Transform` and `Material`.
+This reuses the mesh itself. The new entity can still have its own `TransformComponent` and `Material`.
 
 ## Notes
 
