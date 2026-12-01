@@ -21,6 +21,7 @@ mod visibility;
 mod gltf_model;
 mod parent;
 mod global_transform;
+mod node_transform;
 
 pub use audio::AudioSource;
 pub use camera::Camera;
@@ -39,6 +40,7 @@ pub use draw_order::DrawOrder;
 pub use gltf_model::GltfModelRoot;
 pub use parent::ParentComponent;
 pub use global_transform::GlobalTransform;
+pub use node_transform::NodeTransform;
 
 // Component does not have short reference like &'a str, &String
 pub trait Component: 'static {}

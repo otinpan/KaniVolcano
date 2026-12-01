@@ -320,7 +320,7 @@ mod tests {
                 color: Material::default().base_color.truncate() },
             material: Material::default(), auto_release: true,
         });
-        check(GltfModelRoot::new(crate::GltfModelAssetId(0)));
+        check(GltfModelRoot::new(crate::GltfModelAssetId(0), vec![]));
     }
 
     #[test]
@@ -490,7 +490,7 @@ mod tests {
             for _ in 0..2 {
                 let root = context.spawn();
                 roots.push(root);
-                context.add_component(root, GltfModelRoot::new(model)).unwrap();
+                context.add_component(root, GltfModelRoot::new(model, vec![])).unwrap();
                 let node = context.spawn();
                 context.add_component(node, ParentComponent::new(root)).unwrap();
                 // Two renderers sharing one mesh must each release their reference.

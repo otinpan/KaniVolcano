@@ -1,12 +1,12 @@
 use anyhow::{Result, anyhow, bail, Context, ensure};
 use cgmath::{vec3, InnerSpace, Matrix3, Matrix4, Quaternion};
-use kani_volcano_animation::NodeTransform;
+use kani_volcano_animation::NodeTransform as ModelNodeTransform;
 use kani_volcano_math::Transform;
 use renderer_vulkan::PipelineKey;
 
 use crate::{
     AssetApi, EntityApi, EntityId, Material, MeshAssetId, MeshRenderer, PrimitiveShape, Visibility,
-    DrawOrder, GltfModelAssetId, GltfModelRoot, ParentComponent,
+    DrawOrder, GltfModelAssetId, GltfModelRoot, ParentComponent, NodeTransform,
 };
 use crate::{
     Text, TextPipeline,
@@ -23,9 +23,10 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
     parent: EntityId,
     material_override: Option<Material>,
     created: &mut Vec<EntityId>,
-    visited: &mut std::collections::HashSet<usize>,
+    nodes: &mut [Option<EntityId>],
 ) -> Result<()> {
-    ensure!(visited.insert(index), "Repeated or cyclic glTF node: {index}");
+    ensure!(nodes.get(index).context("Invalid glTF node index")?.is_none(),
+        "Repeated or cyclic glTF node: {index}");
     // Copy this node's instance data so Resources is no longer borrowed when spawning.
     let (transform, children, primitives) = {
         let resources = api.resources();
@@ -53,10 +54,12 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
                 primitives.push(MeshRenderer::new(handle, material)?.with_asset_id(id));
             }
         }
+        // Use NodeTransform, because gltf model nodes use quaternion rotation, not to convert every time.
         (convert_node_transform(&node.transform)?, node.children.clone(), primitives)
     };
     let entity = api.spawn();
     created.push(entity);
+    nodes[index] = Some(entity);
     api.add_component(entity, ParentComponent::new(parent))?;
     api.add_component(entity, transform)?;
     for renderer in primitives {
@@ -68,14 +71,14 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
         api.add_component(primitive, Visibility::default())?;
     }
     for child in children {
-        spawn_gltf_node(api, model_id, child, entity, material_override, created, visited)?;
+        spawn_gltf_node(api, model_id, child, entity, material_override, created, nodes)?;
     }
     Ok(())
 }
 
-fn convert_node_transform(source: &NodeTransform) -> Result<Transform> {
+fn convert_node_transform(source: &ModelNodeTransform) -> Result<NodeTransform> {
     let (position, scale, rotation, expected) = match source {
-        NodeTransform::Trs {
+        ModelNodeTransform::Trs {
             translation,
             rotation,
             scale,
@@ -85,7 +88,7 @@ fn convert_node_transform(source: &NodeTransform) -> Result<Transform> {
                 q.magnitude2().is_finite() && q.magnitude2() > 0.0,
                 "Invalid quaternion"
             );
-            let rotation = Matrix3::from(q.normalize());
+            let rotation = q.normalize();
             let position = vec3(translation[0], translation[1], translation[2]);
             let scale = vec3(scale[0], scale[1], scale[2]);
             let expected = Matrix4::from_translation(position)
@@ -93,7 +96,7 @@ fn convert_node_transform(source: &NodeTransform) -> Result<Transform> {
                 * Matrix4::from_nonuniform_scale(scale.x, scale.y, scale.z);
             (position, scale, rotation, expected)
         }
-        NodeTransform::Matrix(values) => {
+        ModelNodeTransform::Matrix(values) => {
             let matrix = Matrix4::from(*values);
             let x = matrix.x.truncate();
             let y = matrix.y.truncate();
@@ -106,26 +109,14 @@ fn convert_node_transform(source: &NodeTransform) -> Result<Transform> {
             if x.cross(y).dot(z) < 0.0 {
                 scale.x = -scale.x;
             }
-            let rotation = Matrix3::from_cols(x / scale.x, y / scale.y, z / scale.z);
+            let rotation = Quaternion::from(Matrix3::from_cols(x / scale.x, y / scale.y, z / scale.z)).normalize();
             (matrix.w.truncate(), scale, rotation, matrix)
         }
     };
-    // Transform::matrix uses Rx * Ry * Rz, in degrees.
-    let sin_y = rotation.z.x.clamp(-1.0, 1.0);
-    let cos_y = rotation.x.x.hypot(rotation.y.x);
-    let y = sin_y.atan2(cos_y);
-    let (x, z) = if cos_y > 1.0e-6 {
-        (
-            (-rotation.z.y).atan2(rotation.z.z),
-            (-rotation.y.x).atan2(rotation.x.x),
-        )
-    } else {
-        ((sin_y * rotation.x.y).atan2(rotation.y.y), 0.0)
-    };
-    let result = Transform {
-        position,
+    let result = NodeTransform {
+        translation: position,
         scale,
-        rotation: vec3(x.to_degrees(), y.to_degrees(), z.to_degrees()),
+        rotation,
     };
     let actual: [[f32; 4]; 4] = result.matrix().into();
     let expected: [[f32; 4]; 4] = expected.into();
@@ -137,7 +128,7 @@ fn convert_node_transform(source: &NodeTransform) -> Result<Transform> {
             .all(|(&a, &b)| a.is_finite()
                 && b.is_finite()
                 && (a - b).abs() <= 1.0e-4 * b.abs().max(1.0)),
-        "Node transform cannot be represented by the current TRS Transform"
+        "Node transform cannot be represented by TRS"
     );
     Ok(result)
 }
@@ -232,23 +223,23 @@ pub trait ObjectApi: EntityApi + AssetApi {
     ) -> Result<EntityId>{
         let asset_id=self.gltf_model_asset_id(model_name)?;
 
-        // get all nodes from meshes[0]
-        let roots = {
+        // Preserve source node indices, including nodes outside the selected scene.
+        let (roots, mut nodes) = {
             let asset = AssetApi::resources(self).gltf_model_asset(asset_id)
                 .context("glTF model asset not found")?;
-            asset.source.scenes.get(asset.source.default_scene.unwrap_or(0))
-                .context("glTF model has no valid scene")?.roots.clone()
+            let roots = asset.source.scenes.get(asset.source.default_scene.unwrap_or(0))
+                .context("glTF model has no valid scene")?.roots.clone();
+            (roots, vec![None; asset.source.nodes.len()])
         };
         let root = self.spawn();
         self.add_component(root, transform)?;
         let mut created = vec![root];
-        let mut visited = std::collections::HashSet::new();
         let result = (|| {
             for node in roots {
-                spawn_gltf_node(self, asset_id, node, root, material, &mut created, &mut visited)?;
+                spawn_gltf_node(self, asset_id, node, root, material, &mut created, &mut nodes)?;
             }
             // Commit model ownership last so failed spawns keep the loaded asset available.
-            self.add_component(root, GltfModelRoot::new(asset_id))?;
+            self.add_component(root, GltfModelRoot::new(asset_id, nodes))?;
             Ok(())
         })();
         if let Err(error) = result {
@@ -748,6 +739,32 @@ mod tests {
     }
 
     #[test]
+    fn node_conversion_preserves_quaternion_trs_and_rejects_shear() {
+        use cgmath::{Rotation3, Deg};
+        let rotation = Quaternion::from_angle_y(Deg(90.0));
+        let expected = NodeTransform {
+            translation: vec3(1.0, 2.0, 3.0), rotation, scale: vec3(-2.0, 3.0, 4.0),
+        };
+        let source = ModelNodeTransform::Trs {
+            translation: [1.0, 2.0, 3.0],
+            rotation: [rotation.v.x, rotation.v.y, rotation.v.z, rotation.s],
+            scale: [-2.0, 3.0, 4.0],
+        };
+        let matrix: [[f32; 4]; 4] = expected.matrix().into();
+        for source in [source, ModelNodeTransform::Matrix(matrix)] {
+            let actual: [[f32; 4]; 4] = convert_node_transform(&source).unwrap().matrix().into();
+            assert!(actual.iter().flatten().zip(matrix.iter().flatten())
+                .all(|(a, b)| (a - b).abs() < 1.0e-4));
+        }
+        let mut shear: [[f32; 4]; 4] = NodeTransform::default().matrix().into();
+        shear[1][0] = 0.5;
+        assert!(convert_node_transform(&ModelNodeTransform::Matrix(shear)).is_err());
+        assert!(convert_node_transform(&ModelNodeTransform::Trs {
+            translation: [0.0; 3], rotation: [0.0; 4], scale: [1.0; 3],
+        }).is_err());
+    }
+
+    #[test]
     fn material_changes_preserve_shared_textures_and_reject_invalid_assets() {
         for pending in [false, true] {
             with_context(|context| {
@@ -821,7 +838,11 @@ mod tests {
                 emissive_texture: Some(texture), ..Material::default() };
             let source = GltfModel {
                 scenes: vec![ModelScene { roots: vec![0], ..Default::default() }],
-                nodes: vec![ModelNode { mesh: Some(0), ..Default::default() }],
+                nodes: vec![
+                    ModelNode { mesh: Some(0), children: vec![2], ..Default::default() },
+                    ModelNode::default(), // Not part of the selected scene.
+                    ModelNode::default(), // A node without a mesh still needs an Entity.
+                ],
                 meshes: vec![ModelMesh { primitives: (0..2).map(|_| ModelPrimitive {
                     material: Some(0), ..Default::default()
                 }).collect(), ..Default::default() }],
@@ -835,10 +856,46 @@ mod tests {
             assert_eq!(texture_count(context, texture), 1);
             assert_eq!(context.query1::<MeshRenderer>().count(), 0);
             assert_eq!(AssetApi::resources(context).gltf_model_asset(model).unwrap().ref_count, 0);
-            context.spawn_gltf_model("model", Transform::default(), None).unwrap();
+            let first = context.spawn_gltf_model("model", Transform::default(), None).unwrap();
             assert_eq!(texture_count(context, texture), 3);
-            context.spawn_gltf_model("model", Transform::default(), Some(material)).unwrap();
+            let second = context.spawn_gltf_model("model", Transform::default(), Some(material)).unwrap();
             assert_eq!(texture_count(context, texture), 5);
+            for root in [first, second] {
+                let nodes = &context.get_component::<GltfModelRoot>(root).unwrap().nodes;
+                assert_eq!(nodes.len(), 3);
+                assert_eq!(nodes[1], None);
+                let parent = nodes[0].unwrap();
+                let child = nodes[2].unwrap();
+                assert!(context.has_component::<Transform>(root));
+                assert!(context.has_component::<NodeTransform>(parent));
+                assert!(context.has_component::<NodeTransform>(child));
+                assert!(!context.has_component::<Transform>(parent));
+                assert_eq!(context.get_component::<ParentComponent>(parent).unwrap().parent, root);
+                assert_eq!(context.get_component::<ParentComponent>(child).unwrap().parent, parent);
+                assert!(!context.has_component::<MeshRenderer>(parent));
+                assert_eq!(context.query2::<ParentComponent, MeshRenderer>()
+                    .filter(|(_, link, _)| link.parent == parent).count(), 2);
+            }
+            assert_ne!(context.get_component::<GltfModelRoot>(first).unwrap().nodes[0],
+                context.get_component::<GltfModelRoot>(second).unwrap().nodes[0]);
         });
+    }
+
+    #[test]
+    fn gltf_node_mapping_rejects_cycles_duplicates_and_invalid_indices() {
+        for children in [vec![0], vec![1, 1], vec![99]] {
+            with_context(|context| {
+                let source = GltfModel {
+                    scenes: vec![ModelScene { roots: vec![0], ..Default::default() }],
+                    nodes: vec![ModelNode { children, ..Default::default() }, ModelNode::default()],
+                    ..Default::default()
+                };
+                let model = AssetApi::resources_mut(context).register_gltf_model(
+                    "invalid", source, vec![], vec![], vec![], true).unwrap();
+                assert!(context.spawn_gltf_model("invalid", Transform::default(), None).is_err());
+                assert_eq!(context.entity_count(), 0);
+                assert_eq!(AssetApi::resources(context).gltf_model_asset(model).unwrap().ref_count, 0);
+            });
+        }
     }
 }

@@ -1,7 +1,7 @@
 use anyhow::{ensure, Result};
 use kani_volcano_math::Transform;
 use super::{UpdateContext, UpdateSystem};
-use crate::{EntityApi, EntityId, GlobalTransform, ParentComponent, World};
+use crate::{EntityApi, EntityId, GlobalTransform, NodeTransform, ParentComponent, World};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default)]
@@ -17,14 +17,18 @@ impl UpdateSystem for TransformSystem{
 
 impl TransformSystem {
     pub(crate) fn update_world(&mut self, world: &mut World) -> Result<()> {
-        let local: HashMap<_, _> = world.query1::<Transform>()
+        let mut local: HashMap<_, _> = world.query1::<Transform>()
             .map(|(entity, transform)| (entity, transform.matrix())).collect();
+        for (entity, transform) in world.query1::<NodeTransform>() {
+            ensure!(local.insert(entity, transform.matrix()).is_none(),
+                "Entity {:?} has both Transform and NodeTransform", entity);
+        }
         let mut children = HashMap::<EntityId, Vec<EntityId>>::new();
         let mut pending = Vec::new();
         for (&entity, &matrix) in &local {
             if let Some(parent) = world.get_component::<ParentComponent>(entity) {
                 ensure!(local.contains_key(&parent.parent),
-                    "Parent {:?} of {:?} is missing or has no Transform", parent.parent, entity);
+                    "Parent {:?} of {:?} is missing or has no local transform", parent.parent, entity);
                 children.entry(parent.parent).or_default().push(entity);
             } else {
                 pending.push((entity, matrix));
@@ -63,6 +67,42 @@ impl TransformSystem {
 mod tests {
     use super::*;
     use cgmath::vec3;
+
+    #[test]
+    fn quaternion_nodes_compose_with_existing_transforms_and_update() {
+        use cgmath::{Quaternion, Rotation3, Deg};
+        let mut world = World::default();
+        let primitive = world.spawn();
+        let node = world.spawn();
+        let root = world.spawn();
+        let root_transform = Transform { position: vec3(2.0, 0.0, 0.0), ..Default::default() };
+        let node_transform = NodeTransform {
+            translation: vec3(0.0, 3.0, 0.0),
+            rotation: Quaternion::from_angle_z(Deg(90.0)),
+            scale: vec3(2.0, 1.0, 1.0),
+        };
+        world.add_component(root, root_transform.clone());
+        world.add_component(node, node_transform.clone());
+        world.add_component(node, ParentComponent::new(root));
+        world.add_component(primitive, Transform::default());
+        world.add_component(primitive, ParentComponent::new(node));
+        let mut system = TransformSystem::default();
+        system.update_world(&mut world).unwrap();
+        let expected = root_transform.matrix() * node_transform.matrix();
+        assert_eq!(world.get_component::<GlobalTransform>(primitive).unwrap().matrix, expected);
+        world.get_component_mut::<NodeTransform>(node).unwrap().rotation = Quaternion::from_angle_x(Deg(45.0));
+        system.update_world(&mut world).unwrap();
+        let expected = root_transform.matrix() * world.get_component::<NodeTransform>(node).unwrap().matrix();
+        assert_eq!(world.get_component::<GlobalTransform>(primitive).unwrap().matrix, expected);
+        world.add_component(node, Transform::default());
+        assert!(system.update_world(&mut world).is_err());
+        assert_eq!(world.get_component::<GlobalTransform>(primitive).unwrap().matrix, expected);
+        world.remove_component::<Transform>(node);
+        world.remove_component::<NodeTransform>(node);
+        world.remove_component::<ParentComponent>(primitive);
+        system.update_world(&mut world).unwrap();
+        assert!(world.get_component::<GlobalTransform>(node).is_none());
+    }
 
     #[test]
     fn creates_and_updates_world_matrices_without_changing_local_transforms() {
