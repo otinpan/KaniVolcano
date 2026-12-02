@@ -101,6 +101,7 @@ impl Command for CreateRectangleCommand{
 * RenderCommandApi
 * AssetLoadApi
 * AudioApi
+* AnimationApi
 
 
 そのほかに以下のAPIを持ちます。
@@ -169,6 +170,7 @@ EntityAPIを使うことが出来ます。ただ、EntityAPIで使える`spaw()`
 * TimeAPI
 * RenderCommandAPI
 * SceneCommandAPI
+* AnimationAPI
 * AssetLoadAPI
 * JobAPI
 
@@ -183,6 +185,7 @@ Commandトレイトの`execute()`は`CommandContext`を使うことが出来ま�
 * RenderCommandAPI
 * SceneCommandAPI
 * AssetLoadAPI
+* AnimationAPI
 
 を使用できます。
 

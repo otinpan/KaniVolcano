@@ -10,7 +10,10 @@
 use anyhow::Result;
 use kani_volcano_engine::prelude::*;
 use kani_volcano_engine::{App, EngineConfig, run};
-use basic_3d::{Basic3dScene, BasicFieldScene,AudioScene,ParallelCalculatorScene,MaterialScene};
+use basic_3d::{
+    Basic3dScene, AnimationScene, BasicFieldScene,AudioScene,
+    ParallelCalculatorScene,MaterialScene
+};
 fn main() -> Result<()> {
     pretty_env_logger::init();
 
@@ -28,8 +31,9 @@ fn main() -> Result<()> {
             app.add_scene(AudioScene::default())?;
             app.add_scene(ParallelCalculatorScene::default())?;
             app.add_scene(MaterialScene::default())?;
+            app.add_scene(AnimationScene::default())?;
 
-            app.set_current_scene("BasicFieldScene")?;
+            app.set_current_scene("AnimationScene")?;
             Ok(())
         },
     )
@@ -87,6 +91,12 @@ unsafe fn load_models(app: &mut App) -> Result<()> {
         "assets/models/viking_room.obj",
         PipelineKey::Lit3D,
         false,
+    )?;
+
+    app.load_gltf_model(
+        "animation_model",
+        "assets/models/box_animated.glb",
+        true,
     )?;
     Ok(())
 }

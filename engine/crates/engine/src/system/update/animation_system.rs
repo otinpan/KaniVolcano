@@ -28,24 +28,24 @@ impl AnimationSystem {
         for (_, player, root) in world.query2_mut::<AnimationPlayerComponent, GltfModelRootComponent>() {
             let model = resources.gltf_model_asset(root.model_id)
                 .context("Animation model asset not found")?;
-            let animation = model.source.animations.get(player.animation_index)
+            let animation = model.source.animations.get(player.playback.animation_index)
                 .context("Animation index out of range")?;
             let duration = animation.duration;
             ensure!(duration.is_finite() && duration >= 0.0, "Invalid animation duration");
-            ensure!(player.time.is_finite() && player.speed.is_finite(), "Invalid animation playback state");
-            let mut time = player.time;
-            let mut playing = player.playing;
+            ensure!(player.playback.time.is_finite() && player.playback.speed.is_finite(), "Invalid animation playback state");
+            let mut time = player.playback.time;
+            let mut playing = player.playback.playing;
             if playing {
-                time += delta * player.speed;
+                time += delta * player.playback.speed;
                 ensure!(time.is_finite(), "Animation time overflow");
                 if duration == 0.0 {
                     time = 0.0;
                     playing = false;
-                } else if player.looping {
+                } else if player.playback.looping {
                     time = time.rem_euclid(duration);
                 } else {
-                    if (player.speed > 0.0 && time >= duration)
-                        || (player.speed < 0.0 && time <= 0.0) {
+                    if (player.playback.speed > 0.0 && time >= duration)
+                        || (player.playback.speed < 0.0 && time <= 0.0) {
                         playing = false;
                     }
                     time = time.clamp(0.0, duration);
@@ -59,8 +59,8 @@ impl AnimationSystem {
                     self.updates.push((entity, sample_track(track, time)?));
                 }
             }
-            player.time = time;
-            player.playing = playing;
+            player.playback.time = time;
+            player.playback.playing = playing;
         }
         for &(entity, value) in &self.updates {
             // A node may have been despawned independently of the model root.
@@ -108,7 +108,9 @@ mod tests {
         let root = world.spawn();
         let node = world.spawn();
         world.add_component(root, GltfModelRootComponent::new(model, vec![Some(node), None]));
-        world.add_component(root, AnimationPlayerComponent { playing: true, ..Default::default() });
+        let mut player = AnimationPlayerComponent::default();
+        player.playback.playing = true;
+        world.add_component(root, player);
         world.add_component(node, NodeTransformComponent::default());
         (world, resources, root, node)
     }
@@ -123,7 +125,7 @@ mod tests {
         assert_eq!(pose.scale.x, 2.5);
         assert_eq!(pose.rotation, Quaternion::new(0.0, 0.0, 0.0, 1.0));
         system.update_world(&mut world, &resources, 1.0).unwrap();
-        assert_eq!(world.get_component::<AnimationPlayerComponent>(root).unwrap().time, 0.5);
+        assert_eq!(world.get_component::<AnimationPlayerComponent>(root).unwrap().playback.time, 0.5);
         assert_eq!(world.get_component::<NodeTransformComponent>(node).unwrap().translation.x, 1.0);
     }
 
@@ -132,20 +134,20 @@ mod tests {
         let (mut world, resources, root, node) = setup();
         let mut system = AnimationSystem::default();
         let player = world.get_component_mut::<AnimationPlayerComponent>(root).unwrap();
-        player.time = 0.5;
-        player.playing = false;
+        player.playback.time = 0.5;
+        player.playback.playing = false;
         system.update_world(&mut world, &resources, 10.0).unwrap();
         assert_eq!(world.get_component::<NodeTransformComponent>(node).unwrap().translation.x, 1.0);
         let player = world.get_component_mut::<AnimationPlayerComponent>(root).unwrap();
-        player.playing = true;
-        player.speed = -1.0;
+        player.playback.playing = true;
+        player.playback.speed = -1.0;
         system.update_world(&mut world, &resources, 1.0).unwrap();
-        assert_eq!(world.get_component::<AnimationPlayerComponent>(root).unwrap().time, 1.5);
-        world.get_component_mut::<AnimationPlayerComponent>(root).unwrap().looping = false;
+        assert_eq!(world.get_component::<AnimationPlayerComponent>(root).unwrap().playback.time, 1.5);
+        world.get_component_mut::<AnimationPlayerComponent>(root).unwrap().playback.looping = false;
         system.update_world(&mut world, &resources, 2.0).unwrap();
         let player = world.get_component::<AnimationPlayerComponent>(root).unwrap();
-        assert_eq!(player.time, 0.0);
-        assert!(!player.playing);
+        assert_eq!(player.playback.time, 0.0);
+        assert!(!player.playback.playing);
         assert_eq!(world.get_component::<NodeTransformComponent>(node).unwrap().translation.x, 0.0);
     }
 
@@ -156,8 +158,8 @@ mod tests {
         world.add_component(orphan, AnimationPlayerComponent::default());
         let mut system = AnimationSystem::default();
         system.update_world(&mut world, &resources, 0.5).unwrap();
-        assert_eq!(world.get_component::<AnimationPlayerComponent>(orphan).unwrap().time, 0.0);
-        world.get_component_mut::<AnimationPlayerComponent>(root).unwrap().animation_index = 99;
+        assert_eq!(world.get_component::<AnimationPlayerComponent>(orphan).unwrap().playback.time, 0.0);
+        world.get_component_mut::<AnimationPlayerComponent>(root).unwrap().playback.animation_index = 99;
         assert!(system.update_world(&mut world, &resources, 0.5).is_err());
     }
 }

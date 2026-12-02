@@ -19,13 +19,14 @@ pub trait AnimationApi: EntityApi + AssetApi {
         ensure!(model(self, entity)?.animations.get(animation_index).is_some(),
             "Animation index out of range: {animation_index}");
         if let Some(player) = self.get_component_mut::<AnimationPlayerComponent>(entity) {
-            player.animation_index = animation_index;
-            player.time = 0.0;
-            player.playing = true;
+            player.playback.animation_index = animation_index;
+            player.playback.time = 0.0;
+            player.playback.playing = true;
         } else {
-            self.add_component(entity, AnimationPlayerComponent {
-                animation_index, playing: true, ..Default::default()
-            })?;
+            let mut player = AnimationPlayerComponent::default();
+            player.playback.animation_index = animation_index;
+            player.playback.playing = true;
+            self.add_component(entity, player)?;
         }
         Ok(())
     }
@@ -39,36 +40,36 @@ pub trait AnimationApi: EntityApi + AssetApi {
     }
 
     fn pause_animation(&mut self, entity: EntityId) -> Result<()> {
-        player_mut(self, entity)?.playing = false;
+        player_mut(self, entity)?.playback.playing = false;
         Ok(())
     }
 
     fn resume_animation(&mut self, entity: EntityId) -> Result<()> {
-        player_mut(self, entity)?.playing = true;
+        player_mut(self, entity)?.playback.playing = true;
         Ok(())
     }
 
     /// Seeks within [0, duration] without changing the playing state.
     fn set_animation_time(&mut self, entity: EntityId, time: f32) -> Result<()> {
         let index = self.get_component::<AnimationPlayerComponent>(entity)
-            .context("Entity has no AnimationPlayerComponent")?.animation_index;
+            .context("Entity has no AnimationPlayerComponent")?.playback.animation_index;
         let animation = model(self, entity)?.animations.get(index)
             .context("Animation index out of range")?;
         ensure!(time.is_finite() && time >= 0.0 && time <= animation.duration,
             "Animation time must be within [0, {}]", animation.duration);
-        player_mut(self, entity)?.time = time;
+        player_mut(self, entity)?.playback.time = time;
         Ok(())
     }
 
     /// Negative speed plays backwards; zero holds the current time.
     fn set_animation_speed(&mut self, entity: EntityId, speed: f32) -> Result<()> {
         ensure!(speed.is_finite(), "Animation speed must be finite");
-        player_mut(self, entity)?.speed = speed;
+        player_mut(self, entity)?.playback.speed = speed;
         Ok(())
     }
 
     fn set_animation_looping(&mut self, entity: EntityId, looping: bool) -> Result<()> {
-        player_mut(self, entity)?.looping = looping;
+        player_mut(self, entity)?.playback.looping = looping;
         Ok(())
     }
 }
@@ -82,7 +83,7 @@ fn model<A: AnimationApi + ?Sized>(api: &A, entity: EntityId) -> Result<&GltfMod
 
 fn player_mut<A: AnimationApi + ?Sized>(api: &mut A, entity: EntityId) -> Result<&mut AnimationPlayerComponent> {
     let index = api.get_component::<AnimationPlayerComponent>(entity)
-        .context("Entity has no AnimationPlayerComponent")?.animation_index;
+        .context("Entity has no AnimationPlayerComponent")?.playback.animation_index;
     ensure!(model(api, entity)?.animations.get(index).is_some(), "Animation index out of range");
     api.get_component_mut::<AnimationPlayerComponent>(entity)
         .context("Entity has no AnimationPlayerComponent")
@@ -125,7 +126,7 @@ mod tests {
         assert!(context.play_animation(entity, 99).is_err());
         assert!(!context.has_component::<AnimationPlayerComponent>(entity));
         context.play_animation_by_name(entity, "Walk").unwrap();
-        assert_eq!(context.get_component::<AnimationPlayerComponent>(entity).unwrap().animation_index, 1);
+        assert_eq!(context.get_component::<AnimationPlayerComponent>(entity).unwrap().animation_index(), 1);
         context.pause_animation(entity).unwrap();
         context.set_animation_time(entity, 1.5).unwrap();
         context.set_animation_speed(entity, -2.0).unwrap();
@@ -137,19 +138,19 @@ mod tests {
         }
         assert!(context.set_animation_speed(entity, f32::NAN).is_err());
         let player = context.get_component::<AnimationPlayerComponent>(entity).unwrap();
-        assert_eq!(player.time, 1.5);
-        assert_eq!(player.speed, -2.0);
-        assert!(!player.playing && !player.looping);
+        assert_eq!(player.time(), 1.5);
+        assert_eq!(player.speed(), -2.0);
+        assert!(!player.is_playing() && !player.is_looping());
         context.resume_animation(entity).unwrap();
         let player = context.get_component::<AnimationPlayerComponent>(entity).unwrap();
-        assert!(player.playing);
-        assert_eq!(player.time, 1.5);
+        assert!(player.is_playing());
+        assert_eq!(player.time(), 1.5);
         context.play_animation(entity, 0).unwrap();
         let player = context.get_component::<AnimationPlayerComponent>(entity).unwrap();
-        assert_eq!(player.time, 0.0);
-        assert_eq!(player.animation_index, 0);
-        assert_eq!(player.speed, -2.0);
-        assert!(player.playing && !player.looping);
+        assert_eq!(player.time(), 0.0);
+        assert_eq!(player.animation_index(), 0);
+        assert_eq!(player.speed(), -2.0);
+        assert!(player.is_playing() && !player.is_looping());
         context.remove_component::<GltfModelRootComponent>(entity);
         assert!(context.resume_animation(entity).is_err());
     }
