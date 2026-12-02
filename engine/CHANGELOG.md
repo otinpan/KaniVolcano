@@ -181,4 +181,10 @@ Fixed job system crashes in optimized builds caused by reusing a previous worker
 - create `request_load_gltf_model()` ni AssetLode API to load gltf model asynchronously
 
 ## v0.7.4
-* Sorry..., rename Component structs to have `Component` suffix for clarity and consistency.
+* Rename Component structs to have `Component` suffix for clarity and consistency.
+
+## v0.8.0
+* Added glTF node animation playback with STEP, LINEAR, and CUBISPLINE interpolation.
+* Added AnimationApi for playback by index or name, pause/resume, seeking, speed looping, and animation queries.
+* Added an animation example scene and documentation.
+* Skinning, morph animation, and animation blending are not supported yet.

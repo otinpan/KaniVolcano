@@ -20,7 +20,8 @@ It is designed around ECS, scenes, and context-based APIs so users can create en
 - Parallel Job System/ Multi Thread
 - Debug Pause/Resume
 - Material
-- Loading glTF models and rendering (can not animation)
+- Loading glTF models and rendering
+- Node Animation system (not morph or skinning yet)
 
 ![](assets/tutorial_font3d.png)
 ![](assets/job_system_profiler.png)
