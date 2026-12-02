@@ -1,0 +1,156 @@
+use anyhow::{Context, Result, ensure};
+use kani_volcano_animation::GltfModel;
+use crate::{AnimationPlayerComponent, AssetApi, EntityApi, EntityId, GltfModelRootComponent};
+
+pub trait AnimationApi: EntityApi + AssetApi {
+    /// Returns the number of animations in the entity's model.
+    fn animation_count(&self, entity: EntityId) -> Result<usize> {
+        Ok(model(self, entity)?.animations.len())
+    }
+
+    /// Borrows the glTF name; unnamed animations return None.
+    fn animation_name(&self, entity: EntityId, animation_index: usize) -> Result<Option<&str>> {
+        Ok(model(self, entity)?.animations.get(animation_index)
+            .context("Animation index out of range")?.name.as_deref())
+    }
+
+    /// Starts at zero, preserving speed and looping settings.
+    fn play_animation(&mut self, entity: EntityId, animation_index: usize) -> Result<()> {
+        ensure!(model(self, entity)?.animations.get(animation_index).is_some(),
+            "Animation index out of range: {animation_index}");
+        if let Some(player) = self.get_component_mut::<AnimationPlayerComponent>(entity) {
+            player.animation_index = animation_index;
+            player.time = 0.0;
+            player.playing = true;
+        } else {
+            self.add_component(entity, AnimationPlayerComponent {
+                animation_index, playing: true, ..Default::default()
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Uses the first matching glTF animation name.
+    fn play_animation_by_name(&mut self, entity: EntityId, name: &str) -> Result<()> {
+        let index = model(self, entity)?.animations.iter()
+            .position(|animation| animation.name.as_deref() == Some(name))
+            .with_context(|| format!("Animation not found: {name}"))?;
+        self.play_animation(entity, index)
+    }
+
+    fn pause_animation(&mut self, entity: EntityId) -> Result<()> {
+        player_mut(self, entity)?.playing = false;
+        Ok(())
+    }
+
+    fn resume_animation(&mut self, entity: EntityId) -> Result<()> {
+        player_mut(self, entity)?.playing = true;
+        Ok(())
+    }
+
+    /// Seeks within [0, duration] without changing the playing state.
+    fn set_animation_time(&mut self, entity: EntityId, time: f32) -> Result<()> {
+        let index = self.get_component::<AnimationPlayerComponent>(entity)
+            .context("Entity has no AnimationPlayerComponent")?.animation_index;
+        let animation = model(self, entity)?.animations.get(index)
+            .context("Animation index out of range")?;
+        ensure!(time.is_finite() && time >= 0.0 && time <= animation.duration,
+            "Animation time must be within [0, {}]", animation.duration);
+        player_mut(self, entity)?.time = time;
+        Ok(())
+    }
+
+    /// Negative speed plays backwards; zero holds the current time.
+    fn set_animation_speed(&mut self, entity: EntityId, speed: f32) -> Result<()> {
+        ensure!(speed.is_finite(), "Animation speed must be finite");
+        player_mut(self, entity)?.speed = speed;
+        Ok(())
+    }
+
+    fn set_animation_looping(&mut self, entity: EntityId, looping: bool) -> Result<()> {
+        player_mut(self, entity)?.looping = looping;
+        Ok(())
+    }
+}
+
+fn model<A: AnimationApi + ?Sized>(api: &A, entity: EntityId) -> Result<&GltfModel> {
+    let root = api.get_component::<GltfModelRootComponent>(entity)
+        .context("Entity has no GltfModelRootComponent")?;
+    Ok(&AssetApi::resources(api).gltf_model_asset(root.model_id)
+        .context("Animation model asset not found")?.source)
+}
+
+fn player_mut<A: AnimationApi + ?Sized>(api: &mut A, entity: EntityId) -> Result<&mut AnimationPlayerComponent> {
+    let index = api.get_component::<AnimationPlayerComponent>(entity)
+        .context("Entity has no AnimationPlayerComponent")?.animation_index;
+    ensure!(model(api, entity)?.animations.get(index).is_some(), "Animation index out of range");
+    api.get_component_mut::<AnimationPlayerComponent>(entity)
+        .context("Entity has no AnimationPlayerComponent")
+}
+
+impl AnimationApi for crate::SceneContext<'_> {}
+impl AnimationApi for crate::UpdateContext<'_> {}
+impl AnimationApi for crate::CommandContext<'_> {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Input, Resources, SceneContext, SceneId, Scheduler, Time, World};
+    use kani_volcano_animation::ModelAnimation;
+
+    #[test]
+    fn playback_controls_validate_and_preserve_state_on_errors() {
+        let mut world = World::default();
+        let mut resources = Resources::default();
+        let mut scheduler = Scheduler::default();
+        let input = Input::default();
+        let time = Time::default();
+        let id = resources.insert_gltf_model_asset(GltfModel {
+            animations: vec![ModelAnimation::default(), ModelAnimation {
+                name: Some("Walk".into()), duration: 2.0, ..Default::default()
+            }], ..Default::default()
+        }, vec![], vec![], vec![], false).unwrap();
+        let mut context = SceneContext::new(SceneId(1), &mut world, &input, &time,
+            &mut resources, &mut scheduler);
+        let entity = context.spawn();
+        assert!(context.animation_count(entity).is_err());
+        assert!(context.animation_name(entity, 0).is_err());
+        assert!(context.play_animation(entity, 0).is_err());
+        context.add_component(entity, GltfModelRootComponent::new(id, vec![])).unwrap();
+        assert_eq!(context.animation_count(entity).unwrap(), 2);
+        assert_eq!(context.animation_name(entity, 0).unwrap(), None);
+        assert_eq!(context.animation_name(entity, 1).unwrap(), Some("Walk"));
+        assert!(context.animation_name(entity, 2).is_err());
+        assert!(context.pause_animation(entity).is_err());
+        assert!(context.play_animation(entity, 99).is_err());
+        assert!(!context.has_component::<AnimationPlayerComponent>(entity));
+        context.play_animation_by_name(entity, "Walk").unwrap();
+        assert_eq!(context.get_component::<AnimationPlayerComponent>(entity).unwrap().animation_index, 1);
+        context.pause_animation(entity).unwrap();
+        context.set_animation_time(entity, 1.5).unwrap();
+        context.set_animation_speed(entity, -2.0).unwrap();
+        context.set_animation_looping(entity, false).unwrap();
+        assert!(context.play_animation_by_name(entity, "Missing").is_err());
+        assert!(context.play_animation(entity, 99).is_err());
+        for invalid in [-1.0, 3.0, f32::NAN, f32::INFINITY] {
+            assert!(context.set_animation_time(entity, invalid).is_err());
+        }
+        assert!(context.set_animation_speed(entity, f32::NAN).is_err());
+        let player = context.get_component::<AnimationPlayerComponent>(entity).unwrap();
+        assert_eq!(player.time, 1.5);
+        assert_eq!(player.speed, -2.0);
+        assert!(!player.playing && !player.looping);
+        context.resume_animation(entity).unwrap();
+        let player = context.get_component::<AnimationPlayerComponent>(entity).unwrap();
+        assert!(player.playing);
+        assert_eq!(player.time, 1.5);
+        context.play_animation(entity, 0).unwrap();
+        let player = context.get_component::<AnimationPlayerComponent>(entity).unwrap();
+        assert_eq!(player.time, 0.0);
+        assert_eq!(player.animation_index, 0);
+        assert_eq!(player.speed, -2.0);
+        assert!(player.playing && !player.looping);
+        context.remove_component::<GltfModelRootComponent>(entity);
+        assert!(context.resume_animation(entity).is_err());
+    }
+}

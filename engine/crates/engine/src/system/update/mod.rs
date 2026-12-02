@@ -10,6 +10,7 @@ use anyhow::Result;
 use cgmath::{Vector2, Vector3};
 
 mod camera_system;
+mod animation_system;
 mod rotator_system;
 mod thread_profiler_system;
 mod transform_system;
@@ -32,6 +33,7 @@ use crate::{
     AudioApi, TimeManagementApi,
 };
 pub use camera_system::CameraSystem;
+pub use animation_system::AnimationSystem;
 pub use rotator_system::RotatorSystem;
 pub use thread_profiler_system::ThreadProfilerSystem;
 pub use transform_system::TransformSystem;

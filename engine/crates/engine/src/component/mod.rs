@@ -7,6 +7,7 @@
 )]
 
 mod audio;
+mod animation_player;
 mod camera;
 mod material;
 mod mesh_renderer;
@@ -25,6 +26,7 @@ mod node_transform;
 mod transform;
 
 pub use audio::AudioSourceComponent;
+pub use animation_player::AnimationPlayerComponent;
 pub use camera::CameraComponent;
 pub use transform::TransformComponent;
 pub use material::{Material,AlphaMode};

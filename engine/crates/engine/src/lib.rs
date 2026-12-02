@@ -21,12 +21,12 @@ mod time;
 mod world;
 
 pub use app::App;
-pub use system::TransformSystem;
+pub use system::{AnimationApi, AnimationSystem, TransformSystem};
 pub use component::{
     CameraComponent, Component, Material, MeshRendererComponent, NameComponent, PendingPrimitiveMeshComponent,
     RotatorComponent, SceneId, SceneOwnedComponent, TagsComponent, VisibilityComponent, TextComponent, TextPipeline, AudioSourceComponent,
     DrawOrderComponent, AlphaMode, ParentComponent, GltfModelRootComponent, NodeTransformComponent,
-    GlobalTransformComponent, TransformComponent,
+    GlobalTransformComponent, TransformComponent, AnimationPlayerComponent,
 };
 pub use ecs::{ComponentPool, EntityId, Registry};
 pub use input::Input;
@@ -49,7 +49,7 @@ pub use system::{
     UpdatePrimitiveMeshesCommand, UpdateSystem, TextRenderSystem, TextLayout, ThreadProfilerSystem,
     AssetLoadCommand, AssetLoadCommandQueue, AssetLoadSystem, AssetLoadOutcome, AssetKind,
     AudioCommand, AudioCommandQueue, AudioApi, AudioBusSettings, AudioBusType, AudioEmitterSettings, AudioSend,
-    AudioCommandSystem, JobSystem, JobSystemHandle, JobApi,
+    AudioCommandSystem, JobSystem, JobSystemHandle, JobApi, 
     JobId, JobInfo, JobProfiler, JobRunSegment, WorkerHistory, WorkerId, FiberId,
     TimeManager, TimeManagementCommand, TimeManagementCommandQueue, TimeManagementApi, DebugPauseCommand,
 };
@@ -58,6 +58,7 @@ pub use kani_volcano_audio::PlaybackSettings;
 pub use world::World;
 
 pub mod prelude {
+    pub use crate::{AnimationApi, AnimationSystem, AnimationPlayerComponent};
     pub use crate::{GlobalTransformComponent, TransformSystem, NodeTransformComponent, TransformComponent};
     pub use crate::{
         App, AssetApi, AssetLoadApi, AudioApi, JobApi, CameraComponent, CameraSystem, Command, CommandContext, Component, EngineConfig,

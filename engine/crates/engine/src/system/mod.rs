@@ -23,6 +23,7 @@ mod job;
 mod time_management;
 
 pub use api::{
+    AnimationApi,
     AssetApi, EntityApi, InputApi, ObjectApi, RenderCommandApi, SceneCommandApi, TimeApi, AssetLoadApi, AudioApi, JobApi, 
     TimeManagementApi,
 };
@@ -37,7 +38,7 @@ pub use render_system::{RenderContext, RenderSystem};
 pub use scene_command::{SceneCommand, SceneCommandQueue};
 pub use scheduler::Scheduler;
 pub use update::{
-    CameraSystem, RotatorSystem, ScheduledUpdateSystem, ThreadProfilerSystem, TransformSystem,
+    AnimationSystem, CameraSystem, RotatorSystem, ScheduledUpdateSystem, ThreadProfilerSystem, TransformSystem,
     UpdateContext, UpdateSystem};
 pub use text_render_system::{TextRenderSystem, TextLayout};
 pub use asset_load_system::{AssetLoadSystem, AssetLoadOutcome, AssetKind};

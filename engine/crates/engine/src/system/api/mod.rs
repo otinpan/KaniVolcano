@@ -17,8 +17,10 @@ mod asset_load_api;
 mod audio_api;
 mod job_api;
 mod time_management_api;
+mod animation_api;
 
 pub use asset_api::AssetApi;
+pub use animation_api::AnimationApi;
 pub use entity_api::EntityApi;
 pub use input_api::InputApi;
 pub use object_api::ObjectApi;
