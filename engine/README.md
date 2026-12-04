@@ -244,13 +244,16 @@ Main Thread
 	- マテリアルとテクスチャ
 	- NodeのTransformと親子階層
 	- 描画
-* Skeltonの実装: 関節階層と姿勢の計算
+* Skeletal animationの実装: 関節階層と姿勢の計算
 	- 関節階層の構造体を実装
 	- 親子関係に基づいてグローバル行列の計算
 	- 関節の回転に応じて、子関節も連動
 * Skinningの実装: 関節を手動で回してメッシュを変形
-	- スキニング行列の計算
-	- 関節を回転させると、対応するメッシュも曲がる
+	- `gltf_primitive_to_source()`: `GltfPrimitive` -> `SourceMesh`
+	- `source.to_skinned_data()`: `SourceMesh` -> `MeshData<SkinnedVertex>`
+	- `load_mesh_from_data()`: `MeshData<SkinnedVertex>` -> `MeshHandle`
+	- `SkinnedVertex`のdescriptor, attribute, binding
+	- pipelineの作成
 * Animation: キーフレームの保存と補完
 	- CPU処理
 	- LINEAR補完

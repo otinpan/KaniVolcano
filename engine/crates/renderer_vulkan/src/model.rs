@@ -6,6 +6,7 @@ use std::io::BufReader;
 
 use super::vertex::{
     DebugLineVertex, Lit3DVertex, Mesh3DVertex, SkyboxVertex, SourceVertex, Ui2DVertex,
+    SkinnedVertex, SkinInfluence,
 };
 
 use kani_volcano_animation::{
@@ -102,6 +103,25 @@ impl SourceMesh {
             indices: self.indices.clone(),
         }
     }
+
+    pub fn to_skinned_data(&self) -> Result<MeshData<SkinnedVertex>> {
+        // Reuse Lit3D conversion, including tangent generation for normal maps.
+        let data = self.to_lit3d_data();
+        let vertices = data.vertices.into_iter().zip(&self.vertices)
+            .enumerate().map(|(i, (vertex, source))| {
+                let skin = source.skin.with_context(|| format!("Vertex {i} has no skin data"))?;
+                Ok(SkinnedVertex {
+                    pos: vertex.pos,
+                    color: vertex.color,
+                    tex_coord: vertex.tex_coord,
+                    normal: vertex.normal,
+                    tangent: vertex.tangent,
+                    joints: skin.joints,
+                    weights: skin.weights,
+                })
+            }).collect::<Result<Vec<_>>>()?;
+        Ok(MeshData { vertices, indices: data.indices })
+    }
 }
 
 fn triangle_indices_to_line_indices(indices: &[u32]) -> Vec<u32> {
@@ -124,20 +144,24 @@ pub struct MeshData<V> {
     pub indices: Vec<u32>,
 }
 
-/// Converts an unskinned triangle primitive for the Lit3D upload path.
+/// Converts a triangle primitive, preserving optional joint/weight data.
 /// Normals are required; absent UVs default to zero.
 pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh> {
     ensure!(
         matches!(primitive.topology, PrimitiveTopology::Triangles),
         "Only triangle primitives are currently supported"
     );
-    ensure!(
-        primitive.joints.is_none() && primitive.weights.is_none(),
-        "Skinned primitives are not supported by SourceVertex yet"
-    );
-
     let vertex_count = primitive.positions.len();
     ensure!(vertex_count > 0, "Primitive has no positions");
+    let skin_data = match (&primitive.joints, &primitive.weights) {
+        (None, None) => None,
+        (Some(joints), Some(weights)) => {
+            ensure!(joints.len() == vertex_count, "Joint count must match position count");
+            ensure!(weights.len() == vertex_count, "Weight count must match position count");
+            Some((joints, weights))
+        }
+        _ => anyhow::bail!("Joint and weight attributes must be provided together"),
+    };
     let normals = primitive.normal.as_ref().context(
         "Normals are required for Lit3D; normal generation is not implemented",
     )?;
@@ -170,17 +194,27 @@ pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh
     );
 
     let vertices = primitive.positions.iter().enumerate().map(|(i, position)| {
+        let skin = if let Some((joints, weights)) = skin_data {
+            let weights = weights[i];
+            ensure!(weights.iter().all(|w| w.is_finite() && *w >= 0.0),
+                "Vertex {i} has invalid skin weights");
+            let sum: f32 = weights.iter().sum();
+            ensure!(sum.is_finite() && sum > 0.0, "Vertex {i} has invalid skin weight sum");
+            Some(SkinInfluence { joints: joints[i], weights: weights.map(|w| w / sum) })
+        } else {
+            None
+        };
         let normal = normals[i];
         let uv = primitive.tex_coord.as_ref().map_or([0.0, 0.0], |uvs| uvs[i]);
-        SourceVertex {
+        Ok(SourceVertex {
             pos: vec3(position[0], position[1], position[2]),
             normal: vec3(normal[0], normal[1], normal[2]),
             tex_coord: vec2(uv[0], uv[1]),
             color: vec3(1.0, 1.0, 1.0),
             tangent: primitive.tangents.as_ref().map(|tangents| tangents[i]),
-            skin: None,
-        }
-    }).collect();
+            skin,
+        })
+    }).collect::<Result<Vec<_>>>()?;
 
     Ok(SourceMesh {
         vertices,
@@ -272,6 +306,65 @@ mod tests {
 
     use super::*;
     use cgmath::{vec2, vec3};
+
+    #[test]
+    fn skinned_conversion_preserves_attributes_and_generates_tangents() {
+        let primitive = ModelPrimitive {
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normal: Some(vec![[0.0, 0.0, 1.0]; 3]),
+            tex_coord: Some(vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]),
+            joints: Some(vec![[3, 2, 1, 0]; 3]),
+            weights: Some(vec![[0.5, 0.25, 0.25, 0.0]; 3]),
+            ..Default::default()
+        };
+        let mut source = gltf_primitive_to_source(&primitive).unwrap();
+        source.vertices[1].tangent = Some([0.0, 1.0, 0.0, -1.0]);
+        let data = source.to_skinned_data().unwrap();
+        assert_eq!(data.indices, source.indices);
+        assert_eq!(data.vertices.len(), source.vertices.len());
+        for (vertex, original) in data.vertices.iter().zip(&source.vertices) {
+            assert_eq!(vertex.pos, original.pos);
+            assert_eq!(vertex.color, original.color);
+            assert_eq!(vertex.tex_coord, original.tex_coord);
+            assert_eq!(vertex.normal, original.normal);
+            assert_eq!(vertex.joints, original.skin.unwrap().joints);
+            assert_eq!(vertex.weights, original.skin.unwrap().weights);
+        }
+        assert_eq!(data.vertices[0].tangent, [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(data.vertices[1].tangent, [0.0, 1.0, 0.0, -1.0]);
+        source.vertices[1].skin = None;
+        assert!(source.to_skinned_data().is_err());
+    }
+
+    #[test]
+    fn gltf_skin_data_is_preserved_and_validated() {
+        let mut primitive = ModelPrimitive {
+            positions: vec![[0.0; 3]; 3],
+            normal: Some(vec![[0.0, 0.0, 1.0]; 3]),
+            ..Default::default()
+        };
+        assert!(gltf_primitive_to_source(&primitive).unwrap().vertices.iter().all(|v| v.skin.is_none()));
+        primitive.joints = Some(vec![[3, 2, 1, 0]; 3]);
+        assert!(gltf_primitive_to_source(&primitive).is_err());
+        primitive.weights = Some(vec![[2.0, 1.0, 1.0, 0.0]; 3]);
+        let source = gltf_primitive_to_source(&primitive).unwrap();
+        for vertex in source.vertices {
+            let skin = vertex.skin.unwrap();
+            assert_eq!(skin.joints, [3, 2, 1, 0]);
+            assert_eq!(skin.weights, [0.5, 0.25, 0.25, 0.0]);
+        }
+        for weights in [[0.0; 4], [-1.0, 1.0, 1.0, 1.0], [f32::NAN; 4], [f32::INFINITY; 4]] {
+            primitive.weights = Some(vec![weights; 3]);
+            assert!(gltf_primitive_to_source(&primitive).is_err());
+        }
+        primitive.weights = Some(vec![[1.0, 0.0, 0.0, 0.0]; 2]);
+        assert!(gltf_primitive_to_source(&primitive).is_err());
+        primitive.weights = Some(vec![[1.0, 0.0, 0.0, 0.0]; 3]);
+        primitive.joints = Some(vec![[0; 4]; 2]);
+        assert!(gltf_primitive_to_source(&primitive).is_err());
+        primitive.joints = None;
+        assert!(gltf_primitive_to_source(&primitive).is_err());
+    }
 
     #[test]
     fn lit3d_generates_tangents_and_preserves_supplied_values() {

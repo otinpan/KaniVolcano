@@ -431,3 +431,50 @@ pub struct SkinnedVertex{
     pub joints: [u16; 4],
     pub weights: [f32; 4],
 }
+
+impl SkinnedVertex{
+    pub const fn new(
+        pos: Vec3,
+        color: Vec3,
+        tex_coord: Vec2,
+        normal: Vec3,
+        tangent: Option<[f32; 4]>,
+        joints: [u16; 4],
+        weights: [f32; 4],
+    ) -> Self {
+        Self {
+            pos, color, tex_coord, normal,
+            tangent: match tangent { Some(value) => value, None => [0.0; 4] },
+            joints, weights,
+        }
+    }
+
+    pub fn binding_description() -> vk::VertexInputBindingDescription {
+        vk::VertexInputBindingDescription::builder()
+            .binding(0)
+            .stride(size_of::<Self>() as u32)
+            .input_rate(vk::VertexInputRate::VERTEX)
+            .build()
+    }
+
+    pub fn attribute_descriptions() -> [vk::VertexInputAttributeDescription; 7] {
+        let fields = [
+            (vk::Format::R32G32B32_SFLOAT, std::mem::offset_of!(Self, pos)),
+            (vk::Format::R32G32B32_SFLOAT, std::mem::offset_of!(Self, color)),
+            (vk::Format::R32G32_SFLOAT, std::mem::offset_of!(Self, tex_coord)),
+            (vk::Format::R32G32B32_SFLOAT, std::mem::offset_of!(Self, normal)),
+            (vk::Format::R32G32B32A32_SFLOAT, std::mem::offset_of!(Self, tangent)),
+            (vk::Format::R16G16B16A16_UINT, std::mem::offset_of!(Self, joints)),
+            (vk::Format::R32G32B32A32_SFLOAT, std::mem::offset_of!(Self, weights)),
+        ];
+        std::array::from_fn(|location| {
+            let (format, offset) = fields[location];
+            vk::VertexInputAttributeDescription::builder()
+                .binding(0)
+                .location(location as u32)
+                .format(format)
+                .offset(offset as u32)
+                .build()
+        })
+    }
+}

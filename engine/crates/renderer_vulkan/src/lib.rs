@@ -77,7 +77,8 @@ use self::uniform::{
     create_pbr_camera_uniform_buffers, update_pbr_camera_uniform_buffer,
 };
 pub use self::vertex::{
-    DebugLineVertex, Lit3DVertex, Mesh3DVertex, SourceVertex, VertexLayout, SkinInfluence,
+    DebugLineVertex, Lit3DVertex, Mesh3DVertex, SourceVertex, VertexLayout, SkinInfluence, 
+    SkinnedVertex,
 };
 use self::text::{GpuGlyphAtlas};
 pub use self::text::{GpuTextBatch, GpuTextMesh};
@@ -348,10 +349,10 @@ impl VulkanRenderer {
                     // converts ModelPrimitive into SourceMesh
                     let source: SourceMesh=gltf_primitive_to_source(primitive)?;
                     // converts SourceMesh into MeshData<Lit3DVertex>
-                    let mesh_data=source.to_lit3d_data();
+                    let mesh_data=source.to_skinned_data()?;
 
                     // upload vertices and indices
-                    let handle=self.load_mesh_from_data(mesh_data, VertexLayout::Lit3D)?;
+                    let handle=self.load_mesh_from_data(mesh_data, VertexLayout::SkinnedVertex)?;
 
                     uploaded.push(handle);
                     primitive_handles.push(handle);
