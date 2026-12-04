@@ -335,24 +335,26 @@ impl VulkanRenderer {
         self.load_mesh_from_data(mesh_data, VertexLayout::Lit3D)
     }
 
-    pub unsafe fn load_meshes_from_gltf(&mut self, meshes: &[ModelMesh]) -> Result<Vec<Vec<MeshHandle>>>{
+    pub unsafe fn load_meshes_from_gltf(&mut self, meshes: &[ModelMesh], skinned: &[bool]) -> Result<Vec<Vec<MeshHandle>>>{
+        anyhow::ensure!(meshes.len() == skinned.len(), "Skin flag count must match mesh count");
         let mut mesh_handles=Vec::with_capacity(meshes.len());
 
         // record uploaded mesh to release when return error
         let mut uploaded=Vec::new();
 
         let result: Result<()> = (|| {
-            for mesh in meshes{
+            for (mesh, &is_skinned) in meshes.iter().zip(skinned){
                 let mut primitive_handles=Vec::with_capacity(mesh.primitives.len());
 
                 for primitive in &mesh.primitives{
                     // converts ModelPrimitive into SourceMesh
                     let source: SourceMesh=gltf_primitive_to_source(primitive)?;
-                    // converts SourceMesh into MeshData<Lit3DVertex>
-                    let mesh_data=source.to_skinned_data()?;
-
                     // upload vertices and indices
-                    let handle=self.load_mesh_from_data(mesh_data, VertexLayout::SkinnedVertex)?;
+                    let handle = if is_skinned {
+                        self.load_mesh_from_data(source.to_skinned_data()?, VertexLayout::SkinnedVertex)?
+                    } else {
+                        self.load_mesh_from_data(source.to_lit3d_data(), VertexLayout::Lit3D)?
+                    };
 
                     uploaded.push(handle);
                     primitive_handles.push(handle);

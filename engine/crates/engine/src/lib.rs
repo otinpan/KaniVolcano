@@ -26,7 +26,7 @@ pub use component::{
     CameraComponent, Component, Material, MeshRendererComponent, NameComponent, PendingPrimitiveMeshComponent,
     RotatorComponent, SceneId, SceneOwnedComponent, TagsComponent, VisibilityComponent, TextComponent, TextPipeline, AudioSourceComponent,
     DrawOrderComponent, AlphaMode, ParentComponent, GltfModelRootComponent, NodeTransformComponent,
-    GlobalTransformComponent, TransformComponent, AnimationPlayerComponent,
+    GlobalTransformComponent, TransformComponent, AnimationPlayerComponent, SkinningComponent,
 };
 pub use ecs::{ComponentPool, EntityId, Registry};
 pub use input::Input;
@@ -58,7 +58,7 @@ pub use kani_volcano_audio::PlaybackSettings;
 pub use world::World;
 
 pub mod prelude {
-    pub use crate::{AnimationApi, AnimationSystem, AnimationPlayerComponent};
+    pub use crate::{AnimationApi, AnimationSystem, AnimationPlayerComponent, SkinningComponent};
     pub use crate::{GlobalTransformComponent, TransformSystem, NodeTransformComponent, TransformComponent};
     pub use crate::{
         App, AssetApi, AssetLoadApi, AudioApi, JobApi, CameraComponent, CameraSystem, Command, CommandContext, Component, EngineConfig,

@@ -24,6 +24,7 @@ mod parent;
 mod global_transform;
 mod node_transform;
 mod transform;
+mod skinning;
 
 pub use audio::AudioSourceComponent;
 pub use animation_player::AnimationPlayerComponent;
@@ -43,6 +44,7 @@ pub use gltf_model::GltfModelRootComponent;
 pub use parent::ParentComponent;
 pub use global_transform::GlobalTransformComponent;
 pub use node_transform::NodeTransformComponent;
+pub use skinning::SkinningComponent;
 
 // Component does not have short reference like &'a str, &String
 pub trait Component: 'static {}

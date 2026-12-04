@@ -7,6 +7,51 @@ use renderer_vulkan::{MeshHandle, VulkanRenderer};
 use crate::{GltfModelAssetId, Material, PipelineKey, Resources};
 use crate::resources::GltfTextureAsset;
 
+fn mesh_skin_usage(model: &GltfModel) -> Result<Vec<bool>> {
+    let mut usage = vec![None; model.meshes.len()];
+    for node in &model.nodes {
+        let Some(mesh) = node.mesh else { continue; };
+        let entry = usage.get_mut(mesh)
+            .ok_or_else(|| anyhow::anyhow!("Invalid glTF mesh index: {mesh}"))?;
+        let skinned = node.skin.is_some();
+        if let Some(skin) = node.skin {
+            anyhow::ensure!(skin < model.skins.len(), "Invalid glTF skin index: {skin}");
+        }
+        anyhow::ensure!(entry.is_none() || *entry == Some(skinned),
+            "Mesh {mesh} is used by both skinned and unskinned nodes; this is not supported yet");
+        *entry = Some(skinned);
+    }
+    // Unreferenced meshes use the ordinary vertex layout.
+    Ok(usage.into_iter().map(|value| value.unwrap_or(false)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kani_volcano_animation::{ModelMesh, ModelNode, ModelSkin};
+
+    #[test]
+    fn mesh_usage_follows_nodes_and_rejects_mixed_use() {
+        let mut model = GltfModel {
+            meshes: vec![ModelMesh::default(), ModelMesh::default(), ModelMesh::default()],
+            skins: vec![ModelSkin::default()],
+            nodes: vec![
+                ModelNode { mesh: Some(0), ..Default::default() },
+                ModelNode { mesh: Some(1), skin: Some(0), ..Default::default() },
+                ModelNode { mesh: Some(1), skin: Some(0), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(mesh_skin_usage(&model).unwrap(), vec![false, true, false]);
+        model.nodes[2].skin = None;
+        assert!(mesh_skin_usage(&model).is_err());
+        model.nodes[2].skin = Some(1);
+        assert!(mesh_skin_usage(&model).is_err());
+        model.nodes[2].mesh = Some(3);
+        assert!(mesh_skin_usage(&model).is_err());
+    }
+}
+
 /// Uploads and registers a decoded model on the renderer's owning thread.
 /// Both loading paths share registration and rollback here.
 pub(crate) unsafe fn upload_and_register_gltf_model(
@@ -18,7 +63,8 @@ pub(crate) unsafe fn upload_and_register_gltf_model(
 ) -> Result<GltfModelAssetId> {
     anyhow::ensure!(resources.gltf_model_asset_id(name).is_none(), "model already registered: {name}");
     // send mesh to gpu
-    let mesh_handles: Vec<Vec<MeshHandle>>=renderer.load_meshes_from_gltf(&gltf_model.meshes)?;
+    let skinned = mesh_skin_usage(&gltf_model)?;
+    let mesh_handles: Vec<Vec<MeshHandle>>=renderer.load_meshes_from_gltf(&gltf_model.meshes, &skinned)?;
 
     // load texture
     let texture_handles = match renderer.load_textures_from_gltf(

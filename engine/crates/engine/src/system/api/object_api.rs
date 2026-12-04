@@ -8,6 +8,7 @@ use renderer_vulkan::PipelineKey;
 use crate::{
     AssetApi, EntityApi, EntityId, Material, MeshAssetId, MeshRendererComponent, PrimitiveShape, VisibilityComponent,
     DrawOrderComponent, GltfModelAssetId, GltfModelRootComponent, ParentComponent, NodeTransformComponent,
+    SkinningComponent,
 };
 use crate::{
     TextComponent, TextPipeline,
@@ -33,7 +34,6 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
         let resources = api.resources();
         let asset = resources.gltf_model_asset(model_id).context("glTF model asset not found")?;
         let node = asset.source.nodes.get(index).context("Invalid glTF node index")?;
-        ensure!(node.skin.is_none(), "Skinned nodes are not supported yet");
         let mut primitives = Vec::new();
         if let Some(mesh_index) = node.mesh {
             let mesh = asset.source.meshes.get(mesh_index).context("Invalid glTF mesh index")?;
@@ -238,6 +238,29 @@ pub trait ObjectApi: EntityApi + AssetApi {
         let result = (|| {
             for node in roots {
                 spawn_gltf_node(self, asset_id, node, root, material, &mut created, &mut nodes)?;
+            }
+            // Resolve joints only after all nodes in the scene have been spawned.
+            for (index, &entity) in nodes.iter().enumerate() {
+                let Some(entity) = entity else { continue; };
+                let skinning = {
+                    let asset = AssetApi::resources(self).gltf_model_asset(asset_id)
+                        .context("glTF model asset not found")?;
+                    let Some(skin_index) = asset.source.nodes[index].skin else { continue; };
+                    let skin = asset.source.skins.get(skin_index).context("Invalid glTF skin index")?;
+                    ensure!(skin.inverse_bind_matrices.len() == skin.joints.len(),
+                        "Inverse bind matrix count must match joint count");
+                    let joints = skin.joints.iter().map(|&node| {
+                        nodes.get(node).copied().flatten()
+                            .with_context(|| format!("Skin joint node {node} was not spawned"))
+                    }).collect::<Result<Vec<_>>>()?;
+                    SkinningComponent {
+                        model_id: asset_id,
+                        skin_index,
+                        matrices: vec![Matrix4::from_scale(1.0); joints.len()],
+                        joints,
+                    }
+                };
+                self.add_component(entity, skinning)?;
             }
             // Commit model ownership last so failed spawns keep the loaded asset available.
             self.add_component(root, GltfModelRootComponent::new(asset_id, nodes))?;
@@ -896,6 +919,54 @@ mod tests {
                 assert!(context.spawn_gltf_model("invalid", Transform::default(), None).is_err());
                 assert_eq!(context.entity_count(), 0);
                 assert_eq!(AssetApi::resources(context).gltf_model_asset(model).unwrap().ref_count, 0);
+            });
+        }
+    }
+
+    #[test]
+    fn gltf_skinning_resolves_later_nodes_per_instance_and_rolls_back_errors() {
+        for (skin_index, joint_index) in [(0, 1), (1, 1), (0, 2), (0, 99)] {
+            with_context(|context| {
+                // Empty mesh isolates spawn bookkeeping from GPU/pipeline setup.
+                let source = GltfModel {
+                    scenes: vec![ModelScene { roots: vec![0, 1], ..Default::default() }],
+                    nodes: vec![
+                        ModelNode { mesh: Some(0), skin: Some(skin_index), ..Default::default() },
+                        ModelNode::default(),
+                        ModelNode::default(), // Not in this scene.
+                    ],
+                    meshes: vec![ModelMesh::default()],
+                    skins: vec![kani_volcano_animation::ModelSkin {
+                        joints: vec![joint_index],
+                        inverse_bind_matrices: vec![Matrix4::from_scale(1.0).into()],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                };
+                let model = AssetApi::resources_mut(context).register_gltf_model(
+                    "skin", source, vec![vec![]], vec![], vec![], false).unwrap();
+                let result = context.spawn_gltf_model("skin", Transform::default(), None);
+                if skin_index != 0 || joint_index != 1 {
+                    assert!(result.is_err());
+                    assert_eq!(context.entity_count(), 0);
+                    assert_eq!(AssetApi::resources(context).gltf_model_asset(model).unwrap().ref_count, 0);
+                    return;
+                }
+                let first = result.unwrap();
+                let second = context.spawn_gltf_model("skin", Transform::default(), None).unwrap();
+                let mut joint_entities = Vec::new();
+                for root in [first, second] {
+                    let nodes = &context.get_component::<GltfModelRootComponent>(root).unwrap().nodes;
+                    let skin = context.get_component::<SkinningComponent>(nodes[0].unwrap()).unwrap();
+                    assert_eq!(skin.model_id, model);
+                    assert_eq!(skin.skin_index, 0);
+                    assert_eq!(skin.joints, vec![nodes[1].unwrap()]);
+                    assert_eq!(skin.matrices, vec![Matrix4::from_scale(1.0)]);
+                    assert!(!context.has_component::<SkinningComponent>(root));
+                    joint_entities.push(skin.joints[0]);
+                }
+                assert_ne!(joint_entities[0], joint_entities[1]);
+                assert_eq!(AssetApi::resources(context).gltf_model_asset(model).unwrap().ref_count, 2);
             });
         }
     }

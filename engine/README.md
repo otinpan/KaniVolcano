@@ -254,6 +254,7 @@ Main Thread
 	- `load_mesh_from_data()`: `MeshData<SkinnedVertex>` -> `MeshHandle`
 	- `SkinnedVertex`のdescriptor, attribute, binding
 	- pipelineの作成
+	- `spawn_gltf_model`で`node.skin.is_some()`のときは`PipelineKey::SkinnedPbr3D`を使う
 * Animation: キーフレームの保存と補完
 	- CPU処理
 	- LINEAR補完
