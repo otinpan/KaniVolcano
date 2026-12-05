@@ -91,7 +91,7 @@ fn repeated_text_updates_reuse_slots_without_validation_errors() -> Result<()> {
                 if frame >= 120 {
                     samples.push(start.elapsed().as_secs_f64() * 1000.0);
                 }
-                renderer.render(&window)?;
+                renderer.render(&window, &[])?;
                 if frame == 300 {
                     renderer.resized = true;
                 }
@@ -110,7 +110,7 @@ fn repeated_text_updates_reuse_slots_without_validation_errors() -> Result<()> {
             renderer.set_text_render_items(Vec::new());
             renderer.destroy_text_mesh(&mut mesh)?;
             for _ in 0..4 {
-                renderer.render(&window)?;
+                renderer.render(&window, &[])?;
             }
             for _ in 0..if legacy { 0 } else { 1000 } {
                 let mut mesh = renderer.create_text_mesh(font, "AMMO 17 / 18", 20.0, 24.0)?;

@@ -35,6 +35,7 @@ pub struct VulkanData {
     pub pbr_material_descriptor_set_layout: vk::DescriptorSetLayout,
     pub light_descriptor_set_layout: vk::DescriptorSetLayout,
     pub skybox_descriptor_set_layout: vk::DescriptorSetLayout,
+    pub skinning_descriptor_set_layout: vk::DescriptorSetLayout,
     pub global_descriptor_sets: Vec<vk::DescriptorSet>,
     pub pbr_global_descriptor_sets: Vec<vk::DescriptorSet>,
     pub material_descriptor_sets: Vec<Option<MaterialDescriptor>>,
@@ -43,6 +44,8 @@ pub struct VulkanData {
     pub pbr_material_descriptor_pools: Vec<vk::DescriptorPool>,
     pub light_descriptor_sets: Vec<vk::DescriptorSet>,
     pub skybox_descriptor_sets: Vec<vk::DescriptorSet>,
+    pub skinning_descriptor_sets: Vec<vk::DescriptorSet>,
+    pub skinning_descriptor_pool: vk::DescriptorPool,
     pub descriptor_pool: vk::DescriptorPool,
     // Framebuffers
     pub framebuffers: Vec<vk::Framebuffer>,
@@ -265,6 +268,7 @@ pub struct RenderItem {
     pub material: RenderMaterial,
     pub is_visible: bool,
     pub draw_order: i32,
+    pub skin_index: Option<usize>,
 }
 
 #[derive(Clone,Debug)]
@@ -306,4 +310,17 @@ impl Default for RenderCamera {
             far: 0.0,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SkinningRange{
+    pub offset: u32,
+    pub count: u32,
+}
+
+pub struct SkinningBuffer{
+    pub buffer: vk::Buffer,
+    pub memory: vk::DeviceMemory,
+    pub capacity: usize,
+    pub ranges: Vec<SkinningRange>,
 }

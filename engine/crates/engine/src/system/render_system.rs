@@ -1,4 +1,6 @@
 use crate::TransformComponent;
+use std::collections::HashMap;
+use crate::{ParentComponent, SkinningComponent};
 use anyhow::{Result, anyhow};
 use renderer_vulkan::{
     RenderCamera, RenderItem, SkyboxTextureHandle, VulkanRenderer,
@@ -170,12 +172,31 @@ impl crate::EntityApi for RenderContext<'_> {
     fn render_commands_mut(&mut self) -> &mut RenderCommandQueue { self.render_commands }
 }
 
-#[derive(Clone, Debug)]
-pub struct RenderSystem;
+#[derive(Clone, Debug, Default)]
+pub struct RenderSystem {
+    pub(crate) skinning_entities: Vec<EntityId>,
+    skin_indices: HashMap<EntityId, usize>,
+}
 
 impl RenderSystem {
+    pub(crate) fn clear_skinning(&mut self) {
+        self.skinning_entities.clear();
+        self.skin_indices.clear();
+    }
+
+    fn skin_index(&mut self, world: &World, entity: EntityId) -> Option<usize> {
+        let node = world.get_component::<ParentComponent>(entity)?.parent;
+        world.get_component::<SkinningComponent>(node)?;
+        Some(*self.skin_indices.entry(node).or_insert_with(|| {
+            let index = self.skinning_entities.len();
+            self.skinning_entities.push(node);
+            index
+        }))
+    }
+
     pub fn update(&mut self, context: &mut RenderContext<'_>) -> Result<()> {
         self.execute_render_commands(context)?;
+        self.clear_skinning();
 
         // render entities whitch have MeshRenderer and Transform
         // if entity have Visibility and it is false, this entity is not be rendered
@@ -191,6 +212,7 @@ impl RenderSystem {
                 draw_order: context
                     .get_component::<DrawOrderComponent>(entity)
                     .map_or(0, |draw_order| draw_order.0),
+                skin_index: self.skin_index(context.world, entity),
             }) })
             .collect::<Result<Vec<_>>>()?;
 
@@ -290,5 +312,42 @@ impl RenderSystem {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod skinning_tests {
+    use super::*;
+
+    #[test]
+    fn primitives_share_skin_indices_but_instances_do_not() {
+        let mut world = World::default();
+        let mut system = RenderSystem::default();
+        let first = world.spawn();
+        let second = world.spawn();
+        for node in [first, second] {
+            world.add_component(node, SkinningComponent {
+                model_id: crate::GltfModelAssetId(0), skin_index: 0,
+                joints: vec![], matrices: vec![],
+            });
+        }
+        let a = world.spawn();
+        let b = world.spawn();
+        let c = world.spawn();
+        let ordinary = world.spawn();
+        world.add_component(a, ParentComponent::new(first));
+        world.add_component(b, ParentComponent::new(first));
+        world.add_component(c, ParentComponent::new(second));
+        assert_eq!(system.skin_index(&world, a), Some(0));
+        assert_eq!(system.skin_index(&world, b), Some(0));
+        assert_eq!(system.skin_index(&world, c), Some(1));
+        assert_eq!(system.skin_index(&world, ordinary), None);
+        world.add_component(ordinary, ParentComponent::new(a));
+        assert_eq!(system.skin_index(&world, ordinary), None);
+        assert_eq!(system.skinning_entities, vec![first, second]);
+        system.clear_skinning();
+        assert!(system.skinning_entities.is_empty());
+        assert_eq!(system.skin_index(&world, c), Some(0));
+        assert_eq!(system.skinning_entities, vec![second]);
     }
 }

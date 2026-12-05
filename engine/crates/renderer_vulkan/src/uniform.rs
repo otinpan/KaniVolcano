@@ -57,6 +57,22 @@ pub unsafe fn create_global_descriptor_set_layout(
     Ok(())
 }
 
+pub unsafe fn create_skinning_descriptor_set_layout(
+    device: &Device,
+    data: &mut VulkanData,
+) -> Result<()> {
+    let binding = vk::DescriptorSetLayoutBinding::builder()
+        .binding(0)
+        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(1)
+        .stage_flags(vk::ShaderStageFlags::VERTEX);
+
+    let bindings = &[binding];
+    let info = vk::DescriptorSetLayoutCreateInfo::builder().bindings(bindings);
+    data.skinning_descriptor_set_layout = device.create_descriptor_set_layout(&info, None)?;
+    Ok(())
+}
+
 pub unsafe fn create_pbr_descriptor_set_layout(device: &Device, data: &mut VulkanData) -> Result<()>{
     let bindings=[
         vk::DescriptorSetLayoutBinding::builder()
@@ -281,6 +297,29 @@ pub unsafe fn create_global_descriptor_sets(device: &Device, data: &mut VulkanDa
         device.update_descriptor_sets(&[ubo_write], &[] as &[vk::CopyDescriptorSet]);
     }
 
+    Ok(())
+}
+
+/// One storage-buffer descriptor per frame slot. Sets are freed with the pool.
+pub unsafe fn create_skinning_descriptor_pool(device: &Device, data: &mut VulkanData) -> Result<()> {
+    let count = super::MAX_FRAMES_IN_FLIGHT as u32;
+    let sizes = [vk::DescriptorPoolSize::builder()
+        .type_(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(count)];
+    let info = vk::DescriptorPoolCreateInfo::builder()
+        .pool_sizes(&sizes)
+        .max_sets(count);
+    data.skinning_descriptor_pool = device.create_descriptor_pool(&info, None)?;
+    Ok(())
+}
+
+/// Allocate sets now; write buffer references after skinning buffers are created.
+pub unsafe fn create_skinning_descriptor_sets(device: &Device, data: &mut VulkanData) -> Result<()> {
+    let layouts = [data.skinning_descriptor_set_layout; super::MAX_FRAMES_IN_FLIGHT];
+    let info = vk::DescriptorSetAllocateInfo::builder()
+        .descriptor_pool(data.skinning_descriptor_pool)
+        .set_layouts(&layouts);
+    data.skinning_descriptor_sets = device.allocate_descriptor_sets(&info)?;
     Ok(())
 }
 
@@ -728,3 +767,4 @@ pub unsafe fn update_light_uniform_buffer(
 
     Ok(())
 }
+

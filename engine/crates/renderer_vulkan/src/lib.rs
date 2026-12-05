@@ -64,7 +64,7 @@ use self::sync::{create_render_finished_semaphores, create_sync_objects};
 use self::types::{Mesh, PbrMaterialDescriptor, RenderSkybox, VulkanData};
 pub use self::types::{
     MeshHandle, PipelineKey, RenderCamera, RenderItem, RenderMaterial, RenderAlphaMode, SkyboxTextureHandle, TextureHandle,
-    TextRenderItem, TextureColorSpace, GltfTextureHandle,
+    TextRenderItem, TextureColorSpace, GltfTextureHandle, SkinningBuffer, SkinningRange,
 };
 use self::uniform::{
     create_descriptor_pool, create_global_descriptor_set_layout, create_global_descriptor_sets,
@@ -112,6 +112,9 @@ pub struct VulkanRenderer {
     text_trace: bool,
 
     fonts: Vec<LoadedFont>,
+
+    // skeletal animation
+    skinning_buffers: Vec<SkinningBuffer>,
 }
 
 /// Requested sample count. Unsupported values are rejected by `set_msaa`.
@@ -162,6 +165,7 @@ impl VulkanRenderer {
         uniform::create_pbr_material_descriptor_set_layout(&device, &mut data)?;
         create_light_descriptor_set_layout(&device, &mut data)?;
         create_skybox_descriptor_set_layout(&device, &mut data)?;
+        uniform::create_skinning_descriptor_set_layout(&device, &mut data)?;
         create_pipelines(&device, &mut data)?;
         create_command_pools(&instance, &device, &mut data)?;
         create_color_objects(&instance, &device, &mut data)?;
@@ -181,6 +185,8 @@ impl VulkanRenderer {
         create_material_descriptor_sets(&device, &mut data, 0)?;
         create_light_descriptor_sets(&device, &mut data)?;
         create_skybox_descriptor_sets(&device, &mut data)?;
+        uniform::create_skinning_descriptor_pool(&device, &mut data)?;
+        uniform::create_skinning_descriptor_sets(&device, &mut data)?;
         create_command_buffers(&device, &mut data)?;
         create_sync_objects(&device, &mut data)?;
         Ok(Self {
@@ -196,10 +202,14 @@ impl VulkanRenderer {
             text_buffers: text_buffers::TextBuffers::default(),
             text_trace: std::env::var_os("KANI_TEXT_TRACE").is_some(),
             fonts: Vec::new(),
+            skinning_buffers: Vec::new(),
         })
     }
 
-    pub unsafe fn render(&mut self, window: &Window) -> Result<()> {
+    pub unsafe fn render(&mut self, window: &Window, skins: &[&[Matrix4<f32>]]) -> Result<()> {
+        anyhow::ensure!(self.data.render_objects.iter().all(|item|
+            item.skin_index.is_none_or(|index| index < skins.len())),
+            "RenderItem references missing skin data");
         if self.data.deferred_upload_cleanup.borrow().pending {
             self.device.device_wait_idle()?;
             buffer::drain_upload_cleanup(&self.device, &self.data);
@@ -208,12 +218,10 @@ impl VulkanRenderer {
         let in_flight_fence = self.data.in_flight_fences[self.frame];
         self.device
             .wait_for_fences(&[in_flight_fence], true, u64::MAX)?;
+        self.upload_skinning_matrices(skins)?;
         self.text_buffers.completed(self.frame);
         self.text_buffers.trim(&self.device, &mut self.data);
 
-        // TODO: Check materials in RenderItems.
-        // If material pipeline_key=Pbr3D, create material_descriptors.
-        // 
         self.prepare_pbr_material_descriptors()?;
 
         // 2. When get swapchain image, then signal image_available_semaphore
@@ -1093,6 +1101,97 @@ impl VulkanRenderer {
         Ok(())
     }
 
+    /// Caller must wait for the current frame's fence before updating its buffer.
+    unsafe fn upload_skinning_matrices(&mut self, skins: &[&[Matrix4<f32>]]) -> Result<()> {
+        let count = skins.iter().try_fold(0usize, |total, skin| {
+            total.checked_add(skin.len()).ok_or_else(|| anyhow!("Skinning matrix count overflow"))
+        })?;
+        let matrix_size = std::mem::size_of::<Matrix4<f32>>();
+        let bytes = count.checked_mul(matrix_size)
+            .ok_or_else(|| anyhow!("Skinning buffer size overflow"))?;
+        if self.skinning_buffers.is_empty() {
+            self.skinning_buffers.resize_with(MAX_FRAMES_IN_FLIGHT, || SkinningBuffer {
+                buffer: vk::Buffer::null(), memory: vk::DeviceMemory::null(),
+                capacity: 0, ranges: Vec::new(),
+            });
+        }
+        // get current frame buffer
+        let frame = &mut self.skinning_buffers[self.frame];
+        if count == 0 {
+            frame.ranges.clear();
+            frame.ranges.resize_with(skins.len(), || SkinningRange { offset: 0, count: 0 });
+            return Ok(());
+        }
+        let grow = count > frame.capacity;
+        let capacity = if grow {
+            let limit = self.instance.get_physical_device_properties(self.data.physical_device)
+                .limits.max_storage_buffer_range as usize / matrix_size;
+            anyhow::ensure!(count <= limit && count <= u32::MAX as usize,
+                "Skinning matrices exceed storage buffer limits");
+            count.max(frame.capacity.saturating_mul(2).min(limit))
+        } else {
+            frame.capacity
+        };
+        // Reserve before mapping so writes below cannot allocate.
+        frame.ranges.reserve(skins.len().saturating_sub(frame.ranges.len()));
+        let (buffer, memory) = if grow {
+            // Allocate a host-visible SSBO for skinning matrices.
+            // Grow the buffer only when its capacity is insufficient.
+            buffer::create_buffer(
+                &self.instance, &self.device, &self.data,
+                (capacity * matrix_size) as vk::DeviceSize,
+                vk::BufferUsageFlags::STORAGE_BUFFER,
+                vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
+            )?
+        } else {
+            (frame.buffer, frame.memory)
+        };
+        // Get pointer of memory allocated in vkDeviceMemory
+        let mapped = match self.device.map_memory(memory, 0, bytes as u64, vk::MemoryMapFlags::empty()) {
+            Ok(mapped) => mapped,
+            Err(error) => {
+                if grow {
+                    self.device.destroy_buffer(buffer, None);
+                    self.device.free_memory(memory, None);
+                }
+                return Err(error.into());
+            }
+        };
+        frame.ranges.clear();
+        let mut offset = 0usize;
+        for skin in skins {
+            // Byte copies do not require Matrix4 alignment in mapped memory.
+            std::ptr::copy_nonoverlapping(
+                skin.as_ptr().cast::<u8>(), mapped.cast::<u8>().add(offset * matrix_size),
+                skin.len() * matrix_size,
+            );
+            frame.ranges.push(SkinningRange { offset: offset as u32, count: skin.len() as u32 });
+            offset += skin.len();
+        }
+        self.device.unmap_memory(memory);
+        // Update the descriptor set only when the SSBO is reallocated.
+        // The shader accesses the skinning matrices through this descriptor set.
+        if grow {
+            // This frame's fence has completed. Other frame sets remain unchanged.
+            let buffer_infos = [vk::DescriptorBufferInfo::builder()
+                .buffer(buffer)
+                .offset(0)
+                .range((capacity * matrix_size) as vk::DeviceSize)];
+            let write = vk::WriteDescriptorSet::builder()
+                .dst_set(self.data.skinning_descriptor_sets[self.frame])
+                .dst_binding(0)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .buffer_info(&buffer_infos);
+            self.device.update_descriptor_sets(&[write], &[] as &[vk::CopyDescriptorSet]);
+            self.device.destroy_buffer(frame.buffer, None);
+            self.device.free_memory(frame.memory, None);
+            frame.buffer = buffer;
+            frame.memory = memory;
+            frame.capacity = capacity;
+        }
+        Ok(())
+    }
+
     pub unsafe fn destroy(&mut self) {
         match self.device.device_wait_idle() {
             Ok(()) | Err(vk::ErrorCode::DEVICE_LOST) => {}
@@ -1104,6 +1203,17 @@ impl VulkanRenderer {
         buffer::drain_upload_cleanup(&self.device, &self.data);
 
         self.destroy_swapchain();
+
+        self.device.destroy_descriptor_pool(self.data.skinning_descriptor_pool, None);
+        self.data.skinning_descriptor_pool = vk::DescriptorPool::null();
+        self.data.skinning_descriptor_sets.clear();
+        self.device.destroy_descriptor_set_layout(self.data.skinning_descriptor_set_layout, None);
+        self.data.skinning_descriptor_set_layout = vk::DescriptorSetLayout::null();
+
+        for frame in self.skinning_buffers.drain(..) {
+            self.device.destroy_buffer(frame.buffer, None);
+            self.device.free_memory(frame.memory, None);
+        }
 
         self.gpu_glyph_atlas.destroy(&self.device);
 

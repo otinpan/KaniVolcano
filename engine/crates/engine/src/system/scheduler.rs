@@ -114,6 +114,7 @@ impl Scheduler {
     }
 
     pub fn reset_scene_runtime(&mut self) {
+        self.render_system.clear_skinning();
         self.input_system.reset();
         self.debug_input_system.reset();
         self.update_systems.clear();
@@ -312,7 +313,7 @@ impl Default for Scheduler {
             command_system: CommandSystem,
             input_system: InputSystem::new(),
             debug_input_system: InputSystem::new(),
-            render_system: RenderSystem,
+            render_system: RenderSystem::default(),
             text_render_system: TextRenderSystem::default(),
             asset_load_system: None,
             job_system,

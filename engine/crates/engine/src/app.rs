@@ -126,7 +126,13 @@ impl App {
     }
 
     pub unsafe fn render(&mut self, window: &Window) -> Result<()> {
-        self.renderer.render(window)
+        // send skinning matrixs to renderer
+        let skins = self.scheduler.render_system.skinning_entities.iter().map(|&entity| {
+            self.world.get_component::<crate::SkinningComponent>(entity)
+                .map(|skin| skin.matrices.as_slice())
+                .with_context(|| format!("SkinningComponent missing for {entity:?}"))
+        }).collect::<Result<Vec<_>>>()?;
+        self.renderer.render(window, &skins)
     }
 
     pub fn update(&mut self) -> Result<()> {
@@ -305,6 +311,7 @@ impl App {
 
             self.scene_manager.exit_current_scene(&mut context)?;
             self.scheduler.reset_scene_runtime();
+            self.renderer.clear_render_items();
         }
 
         let scene_id = self.scene_manager.set_current_scene(name)?;

@@ -168,4 +168,131 @@ KaniVolcanoEngineでは
 1. AnimationSystemでNodeTransformの更新 (各nodeのローカル変換行列)
 2. TransformSystemでGlobalTransformComponentの更新 (グローバル変換行列の更新)
 3. SkinnginSystemでSkinningComponentを更新 (Skinning行列の更新)
-4. Shaderで各頂点の座標を計算。GPUに`joints`, `weights`などの頂点データを渡して、Shaderで各頂点について計算する。また、Skinning行列もGPUにSSBOなどで渡す必要がある。
+4. Shaderで各頂点の座標を計算。GPUに`joints`, `weights`などの頂点データを渡して、Shaderで各頂点について計算する。また、Skinning行列もGPUにSSBOなどで確保する必要がある。
+
+## 実装
+`SkinningComponent`からSkinning行列の参照をrendrerに渡す。
+```rust
+pub unsafe fn render(&mut self, window: &Window) -> Result<()> {
+    // send skinning matrixs to renderer
+    let skins = self.scheduler.render_system.skinning_entities.iter().map(|&entity| {
+        self.world.get_component::<crate::SkinningComponent>(entity)
+            .map(|skin| skin.matrices.as_slice())
+            .with_context(|| format!("SkinningComponent missing for {entity:?}"))
+    }).collect::<Result<Vec<_>>>()?;
+    self.renderer.render(window, &skins)
+}
+```
+
+rendrer側は、毎回すべてのSkinning行列をBuffer (保存領域) の先頭から書き直す。現在のBuffer容量が不足した場合はGPUメモリの再確保を行う。
+
+キャラクターのJoint行列はほぼ毎フレーム変化するはずであるため、全て上書きする。
+```rust
+/// Caller must wait for the current frame's fence before updating its buffer.
+unsafe fn upload_skinning_matrices(&mut self, skins: &[&[Matrix4<f32>]]) -> Result<()> {
+    let count = skins.iter().try_fold(0usize, |total, skin| {
+        total.checked_add(skin.len()).ok_or_else(|| anyhow!("Skinning matrix count overflow"))
+    })?;
+    let matrix_size = std::mem::size_of::<Matrix4<f32>>();
+    let bytes = count.checked_mul(matrix_size)
+        .ok_or_else(|| anyhow!("Skinning buffer size overflow"))?;
+    if self.skinning_buffers.is_empty() {
+        self.skinning_buffers.resize_with(MAX_FRAMES_IN_FLIGHT, || SkinningBuffer {
+            buffer: vk::Buffer::null(), memory: vk::DeviceMemory::null(),
+            capacity: 0, ranges: Vec::new(),
+        });
+    }
+    // get current frame buffer
+    let frame = &mut self.skinning_buffers[self.frame];
+    if count == 0 {
+        frame.ranges.clear();
+        frame.ranges.resize_with(skins.len(), || SkinningRange { offset: 0, count: 0 });
+        return Ok(());
+    }
+    let grow = count > frame.capacity;
+    let capacity = if grow {
+        let limit = self.instance.get_physical_device_properties(self.data.physical_device)
+            .limits.max_storage_buffer_range as usize / matrix_size;
+        anyhow::ensure!(count <= limit && count <= u32::MAX as usize,
+            "Skinning matrices exceed storage buffer limits");
+        count.max(frame.capacity.saturating_mul(2).min(limit))
+    } else {
+        frame.capacity
+    };
+    // Reserve before mapping so writes below cannot allocate.
+    frame.ranges.reserve(skins.len().saturating_sub(frame.ranges.len()));
+    let (buffer, memory) = if grow {
+        // Allocate a host-visible SSBO for skinning matrices.
+        // Grow the buffer only when its capacity is insufficient.
+        buffer::create_buffer(
+            &self.instance, &self.device, &self.data,
+            (capacity * matrix_size) as vk::DeviceSize,
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
+        )?
+    } else {
+        (frame.buffer, frame.memory)
+    };
+    // Get pointer of memory allocated in vkDeviceMemory
+    let mapped = match self.device.map_memory(memory, 0, bytes as u64, vk::MemoryMapFlags::empty()) {
+        Ok(mapped) => mapped,
+        Err(error) => {
+            if grow {
+                self.device.destroy_buffer(buffer, None);
+                self.device.free_memory(memory, None);
+            }
+            return Err(error.into());
+        }
+    };
+    frame.ranges.clear();
+    let mut offset = 0usize;
+    for skin in skins {
+        // Byte copies do not require Matrix4 alignment in mapped memory.
+        std::ptr::copy_nonoverlapping(
+            skin.as_ptr().cast::<u8>(), mapped.cast::<u8>().add(offset * matrix_size),
+            skin.len() * matrix_size,
+        );
+        frame.ranges.push(SkinningRange { offset: offset as u32, count: skin.len() as u32 });
+        offset += skin.len();
+    }
+    self.device.unmap_memory(memory);
+    // Update the descriptor set only when the SSBO is reallocated.
+    // The shader accesses the skinning matrices through this descriptor set.
+    if grow {
+        // This frame's fence has completed. Other frame sets remain unchanged.
+        let buffer_infos = [vk::DescriptorBufferInfo::builder()
+            .buffer(buffer)
+            .offset(0)
+            .range((capacity * matrix_size) as vk::DeviceSize)];
+        let write = vk::WriteDescriptorSet::builder()
+            .dst_set(self.data.skinning_descriptor_sets[self.frame])
+            .dst_binding(0)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&buffer_infos);
+        self.device.update_descriptor_sets(&[write], &[] as &[vk::CopyDescriptorSet]);
+        self.device.destroy_buffer(frame.buffer, None);
+        self.device.free_memory(frame.memory, None);
+        frame.buffer = buffer;
+        frame.memory = memory;
+        frame.capacity = capacity;
+    }
+    Ok(())
+}
+```
+
+* `STORAGE_BUFFER`: SSBOの指定。ShaderからSkinning行列を参照でき、大きなサイズの配列やサイズの異なる配列を扱うのに適しているらしい
+* `HOST_VISIBLE`: CPUからBufferのメモリにアクセス可能
+* `HOST_COHERENT`: CPUによる書き込みをGPUから参照可能にする際、明示的なFlushが不要になる
+
+
+`upload_skinning_matrices()`では、CPU上で計算したSkinning行列を、Strage Buffer (SSBO) にコピーする。その後、Descriptor Setを更新して、Shaderの参照先を新しいBufferに変更し、古いBufferは解放する。これによりShaderから、CPUからGPUにコピーされたSkinning行列を得ることが出来る。
+
+`buffer::create_buffer()`でメモリ領域を確保し、`map_memory()`でそのポインタを取得する。`copy_nonoverlapping()`では、取得したGPU領域に、参照されたCPUメモリ上のMatrix4配列をコピーする。`update_descriptor_sets()`では、Descriptor Setを更新し、
+
+これにより、毎回Skinning行列自体をGPUに送信する必要がなくなる。
+
+
+
+
+
+
