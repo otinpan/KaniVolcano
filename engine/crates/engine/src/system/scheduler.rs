@@ -8,6 +8,7 @@ use super::{
     RenderCommandQueue, RenderContext, RenderSystem, ScheduledUpdateSystem, UpdateContext,
     UpdateSystem, TextRenderSystem, AssetLoadSystem, AssetLoadCommandQueue, AssetLoadOutcome,
     AudioCommandQueue, AudioCommandSystem, JobSystem, TimeManagementCommandQueue,
+    SkinningSystem,
 };
 
 use crate::{Input, Resources, SceneCommandQueue, Time, World};
@@ -267,6 +268,7 @@ impl Scheduler {
     ) -> Result<()> {
         // Run after gameplay updates, including frames where simulation is paused.
         super::TransformSystem::default().update_world(world)?;
+        super::SkinningSystem::default().update_world(world,resources)?;
         let mut context = RenderContext::new(world, resources, renderer, &mut self.render_commands);
 
         self.render_system.update(&mut context)?;

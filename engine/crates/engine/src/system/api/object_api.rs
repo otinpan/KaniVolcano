@@ -239,6 +239,7 @@ pub trait ObjectApi: EntityApi + AssetApi {
             for node in roots {
                 spawn_gltf_node(self, asset_id, node, root, material, &mut created, &mut nodes)?;
             }
+            // attach skins to ench node entities
             // Resolve joints only after all nodes in the scene have been spawned.
             for (index, &entity) in nodes.iter().enumerate() {
                 let Some(entity) = entity else { continue; };

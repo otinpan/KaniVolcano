@@ -14,6 +14,7 @@ mod animation_system;
 mod rotator_system;
 mod thread_profiler_system;
 mod transform_system;
+mod skinning_system;
 
 pub use super::render_command::RenderCommandQueue;
 pub use super::asset_load_command::AssetLoadCommandQueue;
@@ -37,6 +38,7 @@ pub use animation_system::AnimationSystem;
 pub use rotator_system::RotatorSystem;
 pub use thread_profiler_system::ThreadProfilerSystem;
 pub use transform_system::TransformSystem;
+pub use skinning_system::SkinningSystem;
 
 type Vec2 = Vector2<f32>;
 type Vec3 = Vector3<f32>;

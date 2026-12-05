@@ -38,6 +38,7 @@ pub use render_system::{RenderContext, RenderSystem};
 pub use scene_command::{SceneCommand, SceneCommandQueue};
 pub use scheduler::Scheduler;
 pub use update::{
+    SkinningSystem,
     AnimationSystem, CameraSystem, RotatorSystem, ScheduledUpdateSystem, ThreadProfilerSystem, TransformSystem,
     UpdateContext, UpdateSystem};
 pub use text_render_system::{TextRenderSystem, TextLayout};

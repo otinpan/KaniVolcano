@@ -21,7 +21,7 @@ mod time;
 mod world;
 
 pub use app::App;
-pub use system::{AnimationApi, AnimationSystem, TransformSystem};
+pub use system::{AnimationApi, AnimationSystem, TransformSystem, SkinningSystem};
 pub use component::{
     CameraComponent, Component, Material, MeshRendererComponent, NameComponent, PendingPrimitiveMeshComponent,
     RotatorComponent, SceneId, SceneOwnedComponent, TagsComponent, VisibilityComponent, TextComponent, TextPipeline, AudioSourceComponent,
@@ -58,6 +58,7 @@ pub use kani_volcano_audio::PlaybackSettings;
 pub use world::World;
 
 pub mod prelude {
+    pub use crate::SkinningSystem;
     pub use crate::{AnimationApi, AnimationSystem, AnimationPlayerComponent, SkinningComponent};
     pub use crate::{GlobalTransformComponent, TransformSystem, NodeTransformComponent, TransformComponent};
     pub use crate::{

@@ -70,3 +70,102 @@ layout(set = 1, binding = 3) uniform sampler2D occlusionSampler;
 
 * `load_gltf_model`でgltfをロードし、その中にアニメーション用の頂点データが入っているならSkinnedVertexを採用、そうでないならLit3DVertexを採用
 * PipelineKey::SkinnedPbr3D => VertexLayout::SkinnedVertexとし、専用のpipelineを作る
+
+## Skeletal Animation
+```json
+ "nodes" : [ 
+    {
+      "name": "ArmModel",
+      "skin" : 0,
+      "mesh" : 0
+    }, 
+    {
+      "name": "RootBone",
+      "children" : [ 2 ]
+    },
+    {
+      "name": "ElbowBone",
+      "translation" : [ 0.0, 1.0, 0.0 ],
+      "rotation" : [ 0.0, 0.0, 0.0, 1.0 ]
+    } 
+  ],
+
+  "skins" : [ {
+    "inverseBindMatrices" : 4, // accessors[4]
+    "joints" : [ 1, 2 ], // nodes[1,2] (RootBone, ElbowBone)
+    "weights" : [0.25, 0.75] // joints[0, 1]
+  } ],
+  
+  "animations" : [ 
+    {
+      "channels" : [ {
+        "sampler" : 0, // samplers[0]
+        "target" : {
+          "node" : 2, // nodes[2]
+          "path" : "rotation"
+        }
+      } ],
+      "samplers" : [ {
+        "input" : 5, // keyframe, accessors[5]
+        "interpolation" : "LINEAR",
+        "output" : 6 // quaternion, accessors[6]
+      } ]
+    }],
+...
+```
+
+`ArmModel`はnodeであり、`skin`と`mesh`のフィールドをもつ。`skin`では`joints`と`weights`が指定されることがある。この場合、`ArmModel`で指定したmeshの各頂点が、どのnodeからどの程度影響を受けるかということが`joints`と`weights`に記されることになる。
+
+具体的な計算は
+1. `skins`を持つnodeに関して、ローカル変換行列を作る。Ml=TRS(Translation, Rotation, Scale)
+2. `skins`を持つnodeに関して、親のnodeとローカル変換行列からグローバル変換行列を作る。Mg=MpMl (Mp: 親をたどった変換行列)
+3. MgにInverse Bind Matrixを適用
+4. `skins`で指定した各`joints`に対して、Skinning行列を計算する。S[i]=inverse(Mg) x G_joints[i] x IBM[j] (S: Skinning行列、G_joints: `joints[i]`のグローバル変換行列)
+4. `skins`を持つnodeは`meshes`を持つ。`mesh`を参照すると頂点情報を得ることが出来る。この頂点情報`position`、`color`、`tex_coord`、`normal`、`tangent`と`skins`で指定した、`joints`と`weights`から、頂点を計算する。p=sum(joints[i] * weights[i] * S[i])
+
+KaniVolcanoEngineでは
+```
+モデルのroot Entity
+├─ GltfModelRootComponent
+├─ TransformComponent
+├─ AnimationPlayerComponent
+│
+└─ node Entity
+   ├─ ParentComponent → 親Entity
+   ├─ NodeTransformComponent
+   ├─ GlobalTransformComponent
+   ├─ SkinningComponent (Nodeにskinがある場合)
+   │  ├─ model_id / skin_index
+   │  ├─ joints: [jointのEntityId, ...]
+   │  └─ matrices: [jointごとのスキニング行列, ...]
+   │
+   ├─ primitive Entity 
+   │  ├─ ParentComponent
+   │  ├─ TransformComponent
+   │  ├─ GlobalTransformComponent
+   │  ├─ MeshRendererComponent
+   │  └─ VisibilityComponent
+   │
+   └─ child node Entity 
+      ├─ ParentComponent
+      ├─ NodeTransformComponent
+      ├─ GlobalTransformComponent
+      └─ …
+```
+
+| Component | 役割 |
+|---|---|
+| GltfModelRootComponent | モデル資産のIDと、glTFのnode番号からEntityへの対応表を保持 |
+| TransformComponent | モデル全体やprimitiveのローカル変換を保持 |
+| AnimationPlayerComponent | 再生対象・時刻・速度・ループ状態を保持します。 |
+| ParentComponent | 親Entityを指定し、階層を表現します。 |
+| NodeTransformComponent | glTF nodeのtranslation・quaternion rotation・scaleを保持 |
+| GlobalTransformComponent | 親子変換を合成したワールド行列を保持 |
+| SkinningComponent | 使用するskin、jointのEntity一覧、計算結果の行列配列を保持保持 |
+| MeshRendererComponent | GPUメッシュとMaterialを保持し、描画対象を指定 |
+| VisibilityComponent | 表示・非表示を指定 |
+
+1. AnimationSystemでNodeTransformの更新 (各nodeのローカル変換行列)
+2. TransformSystemでGlobalTransformComponentの更新 (グローバル変換行列の更新)
+3. SkinnginSystemでSkinningComponentを更新 (Skinning行列の更新)
+4. Shaderで各頂点の座標を計算。GPUに`joints`, `weights`などの頂点データを渡して、Shaderで各頂点について計算する。また、Skinning行列もGPUにSSBOなどで渡す必要がある。
