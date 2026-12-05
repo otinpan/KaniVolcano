@@ -291,7 +291,25 @@ unsafe fn upload_skinning_matrices(&mut self, skins: &[&[Matrix4<f32>]]) -> Resu
 
 これにより、毎回Skinning行列自体をGPUに送信する必要がなくなる。
 
+PipelineとShaderには以下のようにすることで、fragment shaderからDescriptor Setを通して、Skinning行列が格納されたBufferを参照する。
 
+
+`skinned_pbr3d_pipeline`
+```rust
+    let set_layouts = &[
+        data.pbr_global_descriptor_set_layout,
+        data.pbr_material_descriptor_set_layout,
+        data.light_descriptor_set_layout,
+        data.skinning_descriptor_set_layout,
+    ];
+```
+
+`skinned_pbr3d.vert`
+```
+layout(std430, set = 3, binding = 0) readonly buffer SkinningBuffer {
+  mat4 jointMatrices[];
+} skinning;
+```
 
 
 

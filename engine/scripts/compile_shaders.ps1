@@ -73,4 +73,8 @@ glslc (Join-Path $ShaderDir "pbr3d.vert") -o (Join-Path $OutDir "pbr3d_vert.spv"
 if ($LASTEXITCODE -ne 0) { throw "Pbr3D vertex shader compilation failed" }
 glslc (Join-Path $ShaderDir "pbr3d.frag") -o (Join-Path $OutDir "pbr3d_frag.spv")
 if ($LASTEXITCODE -ne 0) { throw "Pbr3D fragment shader compilation failed" }
+glslc (Join-Path $ShaderDir "skinned_pbr3d.vert") -o (Join-Path $OutDir "skinned_pbr3d_vert.spv")
+if ($LASTEXITCODE -ne 0) { throw "SkinnedPbr3D vertex shader compilation failed" }
+glslc (Join-Path $ShaderDir "skinned_pbr3d.frag") -o (Join-Path $OutDir "skinned_pbr3d_frag.spv")
+if ($LASTEXITCODE -ne 0) { throw "SkinnedPbr3D fragment shader compilation failed" }
 Write-Host "Shaders compiled to $OutDir"

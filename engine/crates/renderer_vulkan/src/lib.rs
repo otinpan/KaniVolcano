@@ -57,7 +57,7 @@ pub use self::model::{SourceMesh, SourceTopology};
 use self::pipeline::{
     create_debug_line_pipeline, create_lit3d_pipeline, create_mesh3d_pipeline, create_render_pass,
     create_skybox_pipeline, create_transparent3d_pipeline, create_ui2d_pipeline, create_text_ui2d_pipeline,
-    create_text_3d_pipeline, create_pbr3d_pipeline,
+    create_text_3d_pipeline, create_pbr3d_pipeline, create_skinned_pbr3d_pipeline,
 };
 use self::swapchain::{create_framebuffers, create_swapchain, create_swapchain_image_views};
 use self::sync::{create_render_finished_semaphores, create_sync_objects};
@@ -551,7 +551,7 @@ impl VulkanRenderer {
     unsafe fn prepare_pbr_material_descriptors(&mut self) -> Result<()> {
         let mut missing = std::collections::HashSet::new();
         for object in &self.data.render_objects {
-            if !object.is_visible || object.material.pipeline_key != PipelineKey::Pbr3D {
+            if !object.is_visible || !matches!(object.material.pipeline_key, PipelineKey::Pbr3D | PipelineKey::SkinnedPbr3D) {
                 continue;
             }
             let key = object.material.pbr_texture_key();
@@ -1356,6 +1356,7 @@ unsafe fn create_pipelines(device: &Device, data: &mut VulkanData) -> Result<()>
     create_text_3d_pipeline(device,data)?;
     create_skybox_pipeline(device, data)?;
     create_pbr3d_pipeline(device, data)?;
+    create_skinned_pbr3d_pipeline(device, data)?;
 
     Ok(())
 }

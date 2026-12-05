@@ -461,7 +461,7 @@ fn sorted_render_indices(data: &VulkanData) -> Vec<usize> {
         match object.material.pipeline_key {
             PipelineKey::Skybox => continue,
             PipelineKey::Transparent3D => transparent_indices.push(index),
-            PipelineKey::Pbr3D
+            PipelineKey::Pbr3D | PipelineKey::SkinnedPbr3D
                 if object.material.alpha_mode == super::types::RenderAlphaMode::Blend =>
             {
                 transparent_indices.push(index);
@@ -531,10 +531,10 @@ unsafe fn update_secondary_command_buffer(
         return Ok(command_buffer);
     }
 
-    let pipeline = if object.material.pipeline_key == PipelineKey::Pbr3D {
+    let pipeline = if matches!(object.material.pipeline_key, PipelineKey::Pbr3D | PipelineKey::SkinnedPbr3D) {
         let transparent = object.material.alpha_mode == super::types::RenderAlphaMode::Blend;
         renderer.data.pipelines.iter()
-            .find(|pipeline| pipeline.key == PipelineKey::Pbr3D
+            .find(|pipeline| pipeline.key == object.material.pipeline_key
                 && pipeline.transparent == transparent)
             .ok_or_else(|| anyhow!("PBR pipeline not found (transparent={transparent})"))?
     } else {
@@ -758,7 +758,8 @@ unsafe fn update_secondary_command_buffer(
                 material_bytes,
             );
         }
-        PipelineKey::Pbr3D => {
+        PipelineKey::Pbr3D | PipelineKey::SkinnedPbr3D => {
+            let skinned = pipeline.key == PipelineKey::SkinnedPbr3D;
             let pbr_global_set = renderer.data.pbr_global_descriptor_sets[image_index];
             let material_set = renderer.data.pbr_material_descriptor_sets
                 .get(&object.material.pbr_texture_key())
@@ -776,15 +777,45 @@ unsafe fn update_secondary_command_buffer(
                 &[],
             );
 
+            if skinned {
+                renderer.device.cmd_bind_descriptor_sets(
+                    command_buffer,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    pipeline.layout,
+                    3,
+                    &[renderer.data.skinning_descriptor_sets[renderer.frame]],
+                    &[],
+                );
+            }
+
+            // The skinned pipeline shares its push constant range between both stages.
+            let vertex_stages = if skinned {
+                vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT
+            } else {
+                vk::ShaderStageFlags::VERTEX
+            };
+            let fragment_stages = if skinned {
+                vertex_stages
+            } else {
+                vk::ShaderStageFlags::FRAGMENT
+            };
             renderer.device.cmd_push_constants(
                 command_buffer,
                 pipeline.layout,
-                vk::ShaderStageFlags::VERTEX,
+                vertex_stages,
                 0,
                 model_bytes,
             );
 
-            let pbr_material = PbrMaterialPushConstants::from(&object.material);
+            let mut pbr_material = PbrMaterialPushConstants::from(&object.material);
+            if skinned {
+                let range = object.skin_index
+                    .and_then(|index| renderer.skinning_buffers.get(renderer.frame)?.ranges.get(index))
+                    .ok_or_else(|| anyhow!("Missing skinning range for skinned mesh"))?;
+                // Preserve uint bits in the final eight bytes (shader offsets 120 and 124).
+                pbr_material.normal_params[2] = f32::from_bits(range.offset);
+                pbr_material.normal_params[3] = f32::from_bits(range.count);
+            }
             let pbr_material_bytes = std::slice::from_raw_parts(
                 &pbr_material as *const PbrMaterialPushConstants as *const u8,
                 size_of::<PbrMaterialPushConstants>(),
@@ -792,7 +823,7 @@ unsafe fn update_secondary_command_buffer(
             renderer.device.cmd_push_constants(
                 command_buffer,
                 pipeline.layout,
-                vk::ShaderStageFlags::FRAGMENT,
+                fragment_stages,
                 64,
                 pbr_material_bytes,
             );

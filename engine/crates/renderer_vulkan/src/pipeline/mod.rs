@@ -15,6 +15,7 @@ mod text_ui2d;
 mod text3d;
 mod skybox;
 mod pbr3d;
+mod skinned_pbr3d;
 
 pub use mesh3d::{create_mesh3d_pipeline};
 pub use lit3d::{create_lit3d_pipeline};
@@ -25,6 +26,7 @@ pub use text_ui2d::{create_text_ui2d_pipeline};
 pub use text3d::{create_text_3d_pipeline};
 pub use skybox::{create_skybox_pipeline};
 pub use pbr3d::{create_pbr3d_pipeline};
+pub use skinned_pbr3d::{create_skinned_pbr3d_pipeline};
 
 use super::image::get_depth_format;
 use super::types::{GraphicsPipeline, PipelineKey, VulkanData};
