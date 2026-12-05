@@ -70,18 +70,28 @@ impl AnimationScene{
             println!("aniation {index}: {}", name.unwrap_or("(unnamed)"));
         }
 
-        let skeletal_model=context.spawn_gltf_model(
+        let skeletal_model_left=context.spawn_gltf_model(
+            "skeletal_model",
+            Transform{
+                position: vec3(0.0,1.0,0.0),
+                rotation: vec3(90.0,90.0,0.0),
+                ..Default::default()
+            },
+            None
+        )?;
+        let skeletal_model_right=context.spawn_gltf_model(
             "skeletal_model",
             Transform{
                 position: vec3(0.0,2.0,0.0),
+                rotation: vec3(90.0,90.0,0.0),
                 ..Default::default()
             },
             None
         )?;
 
         anyhow::ensure!(count > 0, "Model 'fox' has no animations");
-        self.bind_commands(context, node_model, skeletal_model);
-        println!("Space: play/restart animation 0");
+        self.bind_commands(context, node_model, skeletal_model_left, skeletal_model_right);
+        println!("Space: node animation; Left: skeletal model (y=1); Right: skeletal model (y=2)");
 
         Ok(())
     }
@@ -95,7 +105,8 @@ impl AnimationScene{
         &mut self,
         context: &mut SceneContext<'_>, 
         node_anim: EntityId,
-        skeletal_anim: EntityId,
+        skeletal_left: EntityId,
+        skeletal_right: EntityId,
     ){
         context.bind_input_command(
             KeyCode::Digit0,
@@ -112,9 +123,14 @@ impl AnimationScene{
         );
 
         context.bind_input_command(
-            KeyCode::Enter,
+            KeyCode::ArrowLeft,
             InputTrigger::Pressed,
-            StartSkeletalAnimation{ entity: skeletal_anim}
+            StartSkeletalAnimation{ entity: skeletal_left}
+        );
+        context.bind_input_command(
+            KeyCode::ArrowRight,
+            InputTrigger::Pressed,
+            StartSkeletalAnimation{ entity: skeletal_right}
         )
     }
 }
