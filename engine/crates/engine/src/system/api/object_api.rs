@@ -40,7 +40,7 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
             let ids = asset.meshes.get(mesh_index).context("Missing uploaded mesh")?;
             ensure!(ids.len() == mesh.primitives.len(), "Primitive/mesh asset counts differ");
             for (primitive, &id) in mesh.primitives.iter().zip(ids) {
-                let material = match material_override {
+                let mut material = match material_override {
                     Some(material) => material,
                     None => match primitive.material {
                         Some(index) => *asset.materials.get(index).context("Invalid material index")?,
@@ -50,6 +50,11 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
                             ..Material::default()
                         },
                     },
+                };
+                material.pipeline_key = if node.skin.is_some() {
+                    PipelineKey::SkinnedPbr3D
+                } else {
+                    PipelineKey::Pbr3D
                 };
                 let handle = resources.get_mesh_handle(id).context("Mesh asset not found")?;
                 primitives.push(MeshRendererComponent::new(handle, material)?.with_asset_id(id));

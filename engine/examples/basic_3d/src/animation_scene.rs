@@ -54,24 +54,33 @@ impl AnimationScene{
         Ok(())
     }
     fn create_models(&mut self, context: &mut SceneContext<'_>) -> Result<()>{
-        let model=context.spawn_gltf_model(
+        let node_model=context.spawn_gltf_model(
             "animation_model",
             Transform{
-                position: vec3(0.0,0.0,0.0),
+                position: vec3(0.0,-2.0,0.0),
                 ..Default::default()
             },
             None,
         )?;
 
-        let count=context.animation_count(model)?;
+        let count=context.animation_count(node_model)?;
 
         for index in 0..count{
-            let name=context.animation_name(model, index)?;
-            println!("animation {index}: {}", name.unwrap_or("(unnamed)"));
+            let name=context.animation_name(node_model, index)?;
+            println!("aniation {index}: {}", name.unwrap_or("(unnamed)"));
         }
 
+        let skeletal_model=context.spawn_gltf_model(
+            "skeletal_model",
+            Transform{
+                position: vec3(0.0,2.0,0.0),
+                ..Default::default()
+            },
+            None
+        )?;
+
         anyhow::ensure!(count > 0, "Model 'fox' has no animations");
-        self.bind_commands(context, model);
+        self.bind_commands(context, node_model, skeletal_model);
         println!("Space: play/restart animation 0");
 
         Ok(())
@@ -82,7 +91,12 @@ impl AnimationScene{
         context.add_fixed_update_system("animation", AnimationSystem::default());
     }
 
-    fn bind_commands(&mut self, context: &mut SceneContext<'_>, entity: EntityId){
+    fn bind_commands(
+        &mut self,
+        context: &mut SceneContext<'_>, 
+        node_anim: EntityId,
+        skeletal_anim: EntityId,
+    ){
         context.bind_input_command(
             KeyCode::Digit0,
             InputTrigger::Pressed,
@@ -94,9 +108,14 @@ impl AnimationScene{
         context.bind_input_command(
             KeyCode::Space,
             InputTrigger::Pressed,
-            StartAnimation { entity },
+            StartAnimation { entity: node_anim },
         );
 
+        context.bind_input_command(
+            KeyCode::Enter,
+            InputTrigger::Pressed,
+            StartSkeletalAnimation{ entity: skeletal_anim}
+        )
     }
 }
 
@@ -112,6 +131,21 @@ struct StartAnimation{
 impl Command for StartAnimation{
     fn id(&self) -> String{
         format!("start animation {:?}", self.entity)
+    }
+
+    fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{
+        context.play_animation(self.entity, 0)
+    }
+}
+
+
+struct StartSkeletalAnimation{
+    entity: EntityId
+}
+
+impl Command for StartSkeletalAnimation{
+    fn id(&self) -> String{
+        format!("start skeletal animation {:?}", self.entity)
     }
 
     fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{

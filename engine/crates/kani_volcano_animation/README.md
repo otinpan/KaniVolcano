@@ -172,6 +172,8 @@ KaniVolcanoEngineでは
 
 ## 実装
 `SkinningComponent`からSkinning行列の参照をrendrerに渡す。
+
+
 ```rust
 pub unsafe fn render(&mut self, window: &Window) -> Result<()> {
     // send skinning matrixs to renderer
@@ -184,9 +186,21 @@ pub unsafe fn render(&mut self, window: &Window) -> Result<()> {
 }
 ```
 
+
 rendrer側は、毎回すべてのSkinning行列をBuffer (保存領域) の先頭から書き直す。現在のBuffer容量が不足した場合はGPUメモリの再確保を行う。
 
 キャラクターのJoint行列はほぼ毎フレーム変化するはずであるため、全て上書きする。
+
+* `STORAGE_BUFFER`: SSBOの指定。ShaderからSkinning行列を参照でき、大きなサイズの配列やサイズの異なる配列を扱うのに適しているらしい
+* `HOST_VISIBLE`: CPUからBufferのメモリにアクセス可能
+* `HOST_COHERENT`: CPUによる書き込みをGPUから参照可能にする際、明示的なFlushが不要になる
+
+
+`upload_skinning_matrices()`では、CPU上で計算したSkinning行列を、Strage Buffer (SSBO) にコピーする。その後、Descriptor Setを更新して、Shaderの参照先を新しいBufferに変更し、古いBufferは解放する。これによりShaderから、CPUからGPUにコピーされたSkinning行列を得ることが出来る。
+
+`buffer::create_buffer()`でメモリ領域を確保し、`map_memory()`でそのポインタを取得する。`copy_nonoverlapping()`では、取得したGPU領域に、参照されたCPUメモリ上のMatrix4配列をコピーする。`update_descriptor_sets()`では、Descriptor Setを更新し、
+
+これにより、毎回Skinning行列自体をGPUに送信する必要がなくなる。
 ```rust
 /// Caller must wait for the current frame's fence before updating its buffer.
 unsafe fn upload_skinning_matrices(&mut self, skins: &[&[Matrix4<f32>]]) -> Result<()> {
@@ -280,19 +294,8 @@ unsafe fn upload_skinning_matrices(&mut self, skins: &[&[Matrix4<f32>]]) -> Resu
 }
 ```
 
-* `STORAGE_BUFFER`: SSBOの指定。ShaderからSkinning行列を参照でき、大きなサイズの配列やサイズの異なる配列を扱うのに適しているらしい
-* `HOST_VISIBLE`: CPUからBufferのメモリにアクセス可能
-* `HOST_COHERENT`: CPUによる書き込みをGPUから参照可能にする際、明示的なFlushが不要になる
 
-
-`upload_skinning_matrices()`では、CPU上で計算したSkinning行列を、Strage Buffer (SSBO) にコピーする。その後、Descriptor Setを更新して、Shaderの参照先を新しいBufferに変更し、古いBufferは解放する。これによりShaderから、CPUからGPUにコピーされたSkinning行列を得ることが出来る。
-
-`buffer::create_buffer()`でメモリ領域を確保し、`map_memory()`でそのポインタを取得する。`copy_nonoverlapping()`では、取得したGPU領域に、参照されたCPUメモリ上のMatrix4配列をコピーする。`update_descriptor_sets()`では、Descriptor Setを更新し、
-
-これにより、毎回Skinning行列自体をGPUに送信する必要がなくなる。
-
-PipelineとShaderには以下のようにすることで、fragment shaderからDescriptor Setを通して、Skinning行列が格納されたBufferを参照する。
-
+PipelineとShaderには以下のようにすることで、vertex shaderからDescriptor Setを通して、Skinning行列が格納されたBufferを参照する。
 
 `skinned_pbr3d_pipeline`
 ```rust
@@ -311,6 +314,45 @@ layout(std430, set = 3, binding = 0) readonly buffer SkinningBuffer {
 } skinning;
 ```
 
+描画時には、`cmd_bind_descriptor_sets()`でSkinning用Descriptor Setをバインドする。また、各モデルインスタンスが使用するSkinning行列の開始位置と個数を、`cmd_push_constants()`を用いてShaderへ渡す。
 
+Vertex Shaderでは、Push Constantsから取得した開始位置と、各頂点が保持するJoint IndexおよびWeightに基づいて、対応するSkinning行列を読み取り、頂点位置を変形する。
 
+```rust
+// Bind the skinning SSBO to descriptor set 3.
+renderer.device.cmd_bind_descriptor_sets(
+    command_buffer,
+    vk::PipelineBindPoint::GRAPHICS,
+    pipeline.layout,
+    3,
+    &[renderer.data.skinning_descriptor_sets[renderer.frame]],
+    &[],
+);
 
+// Get the matrix range for this model instance.
+let range = object.skin_index
+    .and_then(|index| {
+        renderer.skinning_buffers
+            .get(renderer.frame)?
+            .ranges.get(index)
+    })
+    .ok_or_else(|| anyhow!("Missing skinning range"))?;
+
+// Store the matrix offset and count in push constants.
+pbr_material.normal_params[2] = f32::from_bits(range.offset);
+pbr_material.normal_params[3] = f32::from_bits(range.count);
+
+let pbr_material_bytes = std::slice::from_raw_parts(
+    &pbr_material as *const PbrMaterialPushConstants as *const u8,
+    size_of::<PbrMaterialPushConstants>(),
+);
+
+// Send push constants to the shaders.
+renderer.device.cmd_push_constants(
+    command_buffer,
+    pipeline.layout,
+    vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+    64,
+    pbr_material_bytes,
+);
+```

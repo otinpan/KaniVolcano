@@ -98,6 +98,12 @@ unsafe fn load_models(app: &mut App) -> Result<()> {
         "assets/models/box_animated.glb",
         true,
     )?;
+
+    app.load_gltf_model(
+        "skeletal_model",
+        "assets/models/cesium_man.glb",
+        true,
+    )?;
     Ok(())
 }
 
