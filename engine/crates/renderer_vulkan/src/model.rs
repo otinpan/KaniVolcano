@@ -145,7 +145,7 @@ pub struct MeshData<V> {
 }
 
 /// Converts a triangle primitive, preserving optional joint/weight data.
-/// Normals are required; absent UVs default to zero.
+/// Missing normals generate flat-shaded faces; absent UVs default to zero.
 pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh> {
     ensure!(
         matches!(primitive.topology, PrimitiveTopology::Triangles),
@@ -162,13 +162,9 @@ pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh
         }
         _ => anyhow::bail!("Joint and weight attributes must be provided together"),
     };
-    let normals = primitive.normal.as_ref().context(
-        "Normals are required for Lit3D; normal generation is not implemented",
-    )?;
-    ensure!(
-        normals.len() == vertex_count,
-        "Normal count must match position count"
-    );
+    if let Some(normals) = &primitive.normal {
+        ensure!(normals.len() == vertex_count, "Normal count must match position count");
+    }
     if let Some(uvs) = &primitive.tex_coord {
         ensure!(uvs.len() == vertex_count, "UV count must match position count");
     }
@@ -176,7 +172,7 @@ pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh
         ensure!(tangents.len() == vertex_count, "Tangent count must match position count");
     }
 
-    let indices = match &primitive.indices {
+    let mut indices = match &primitive.indices {
         Some(indices) => indices.clone(),
         None => {
             let count = u32::try_from(vertex_count)
@@ -193,7 +189,7 @@ pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh
         "Index references a nonexistent vertex"
     );
 
-    let vertices = primitive.positions.iter().enumerate().map(|(i, position)| {
+    let mut vertices = primitive.positions.iter().enumerate().map(|(i, position)| {
         let skin = if let Some((joints, weights)) = skin_data {
             let weights = weights[i];
             ensure!(weights.iter().all(|w| w.is_finite() && *w >= 0.0),
@@ -204,7 +200,7 @@ pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh
         } else {
             None
         };
-        let normal = normals[i];
+        let normal = primitive.normal.as_ref().map_or([0.0; 3], |normals| normals[i]);
         let uv = primitive.tex_coord.as_ref().map_or([0.0, 0.0], |uvs| uvs[i]);
         Ok(SourceVertex {
             pos: vec3(position[0], position[1], position[2]),
@@ -215,6 +211,29 @@ pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh
             skin,
         })
     }).collect::<Result<Vec<_>>>()?;
+
+    if primitive.normal.is_none() {
+        let count = u32::try_from(indices.len()).context("Too many flat-shaded vertices")?;
+        let mut flat_vertices = Vec::with_capacity(indices.len());
+        for triangle in indices.chunks_exact(3) {
+            let [a, b, c] = [vertices[triangle[0] as usize], vertices[triangle[1] as usize], vertices[triangle[2] as usize]];
+            let normal = (b.pos - a.pos).cross(c.pos - a.pos);
+            let length = normal.magnitude2();
+            let normal = if length.is_finite() && length > 0.0 {
+                normal / length.sqrt()
+            } else {
+                vec3(0.0, 0.0, 1.0) // Degenerate triangles have no defined normal.
+            };
+            for mut vertex in [a, b, c] {
+                vertex.normal = normal;
+                vertex.tangent = None; // Recompute against the generated face normal.
+                flat_vertices.push(vertex);
+            }
+        }
+        vertices = flat_vertices;
+        indices.clear();
+        indices.extend(0..count);
+    }
 
     Ok(SourceMesh {
         vertices,
@@ -306,6 +325,32 @@ mod tests {
 
     use super::*;
     use cgmath::{vec2, vec3};
+
+    #[test]
+    fn missing_normals_preserve_face_edges_and_skin_attributes() {
+        let mut primitive = ModelPrimitive {
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            indices: Some(vec![0, 1, 2, 0, 3, 1]),
+            tex_coord: Some(vec![[0.25, 0.5]; 4]),
+            joints: Some(vec![[2, 0, 0, 0]; 4]),
+            weights: Some(vec![[1.0, 0.0, 0.0, 0.0]; 4]),
+            ..Default::default()
+        };
+        let source = gltf_primitive_to_source(&primitive).unwrap();
+        assert_eq!(source.indices, vec![0, 1, 2, 3, 4, 5]);
+        let skinned = source.to_skinned_data().unwrap();
+        for (i, vertex) in skinned.vertices.iter().enumerate() {
+            assert_eq!(vertex.normal, if i < 3 { vec3(0.0, 0.0, 1.0) } else { vec3(0.0, 1.0, 0.0) });
+            assert_eq!(vertex.tex_coord, vec2(0.25, 0.5));
+            assert_eq!(vertex.joints, [2, 0, 0, 0]);
+            assert_eq!(vertex.weights, [1.0, 0.0, 0.0, 0.0]);
+        }
+        primitive.indices = Some(vec![0, 0, 0]);
+        assert!(gltf_primitive_to_source(&primitive).unwrap().vertices.iter()
+            .all(|v| v.normal == vec3(0.0, 0.0, 1.0)));
+        primitive.indices = Some(vec![0, 1, 99]);
+        assert!(gltf_primitive_to_source(&primitive).is_err());
+    }
 
     #[test]
     fn skinned_conversion_preserves_attributes_and_generates_tangents() {

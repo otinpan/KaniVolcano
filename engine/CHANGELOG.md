@@ -188,3 +188,9 @@ Fixed job system crashes in optimized builds caused by reusing a previous worker
 * Added AnimationApi for playback by index or name, pause/resume, seeking, speed looping, and animation queries.
 * Added an animation example scene and documentation.
 * Skinning, morph animation, and animation blending are not supported yet.
+
+## v0.8.1
+* Added glTF / GLB skeletal animation using the existing Animation API, with independent playback per instance.
+* Automatically select the skinned PBR pipeline and set up skinning components when spawning models.
+* Generate flat normals for glTF meshes without normal attributes, preserving UVs and skin weights.
+* Morph animation and animation blending remain unsupported.

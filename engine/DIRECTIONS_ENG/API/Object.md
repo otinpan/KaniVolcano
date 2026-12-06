@@ -65,6 +65,8 @@ The `Material.pipeline_key` must match the pipeline used when the model was load
 
 Load each model through `app.load_gltf_model()` before creating its instances.
 
+`spawn_gltf_model()` returns a root Entity and automatically adds `SkinningComponent` to skinned nodes. It selects `Pbr3D` for regular meshes and `SkinnedPbr3D` for skinned meshes, including when a material override is supplied. See [Animation API](Animation.md) for playback.
+
 ```rust
 fn create_models(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
     let teacup = context.spawn_gltf_model(

@@ -1,13 +1,13 @@
 # Animation API
 
-glTF / GLBのnodeの移動・回転・拡大縮小（TRS）を再生します。`SceneContext`・`UpdateContext`・`CommandContext`から使用できます。
+glTF / GLBのnode animation（移動・回転・拡大縮小）とskeletal animation（スキニング）を共通のAPIで再生します。`SceneContext`・`UpdateContext`・`CommandContext`から使用できます。
 
 ## 前提
 
 - モデルを先にロードしてください。非同期ロードの場合は完了を待ちます。
 - 対象は`spawn_gltf_model()`が返すroot Entityです。`GltfModelRootComponent`と、有効なモデル資産が必要です。
 - `AnimationSystem`をSceneに登録してください。APIだけでは再生時刻や姿勢は更新されません。
-- 現在はnode animationのみ対応しています。skin（スキニング）・morphは未対応で、未対応データはロード時にエラーになります。
+- node animationとskeletal animationに対応しています。morph targets・morph animationは未対応で、ロード時にエラーになります。
 - 1インスタンスで同時に再生できるアニメーションは1つです。ブレンド・レイヤーには未対応です。
 
 ## ロードと再生
@@ -34,6 +34,8 @@ if context.animation_count(entity)? > 0 {
 `play_animation()`は必要に応じて`AnimationPlayerComponent`を追加し、指定したアニメーションを時刻0から再生します。既存Playerの速度・ループ設定は維持します。初期値は速度`1.0`、ループ有効です。
 
 `AnimationSystem`がnodeの姿勢を更新し、描画前の`TransformSystem`が親子関係を反映します。同じSystemを通常更新と固定更新の両方に登録しないでください。
+
+skin付きモデルでは、エンジンが`SkinningSystem`を実行して頂点変形用の行列を更新します。ユーザによる登録は不要です。同じモデルを複数spawnした場合も、各root Entityで再生状態を独立して操作できます。
 
 ## 再生操作
 

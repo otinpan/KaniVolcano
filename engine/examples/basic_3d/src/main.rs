@@ -104,6 +104,17 @@ unsafe fn load_models(app: &mut App) -> Result<()> {
         "assets/models/cesium_man.glb",
         true,
     )?;
+
+    app.load_gltf_model(
+        "fox",
+        "assets/models/fox.glb",
+        true,
+    )?;
+    app.load_gltf_model(
+        "robot",
+        "assets/models/robot.glb",
+        true
+    )?;
     Ok(())
 }
 

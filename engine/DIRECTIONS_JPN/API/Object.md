@@ -130,6 +130,9 @@ fn create_models(&mut self, context: &mut SceneContext<'_>) -> Result<()>{
 のコンポーネントが付与されます。
 
 #### glTf, glbモデルの作成
+
+モデルを先にロードしてください。`spawn_gltf_model()`はroot Entityを返し、skin付きnodeには`SkinningComponent`を自動付与します。pipelineは通常meshなら`Pbr3D`、skin付きmeshなら`SkinnedPbr3D`を選択します。Materialを上書きした場合もpipelineは自動選択されます。再生方法は[Animation API](Animation.md)を参照してください。
+
 ```rust
 fn create_models(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
     let teacup=context.spawn_gltf_model(

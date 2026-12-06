@@ -1,13 +1,13 @@
 # Animation API
 
-Plays glTF / GLB node translation, rotation, and scale (TRS). Available from `SceneContext`, `UpdateContext`, and `CommandContext`.
+Plays glTF / GLB node animation (translation, rotation, and scale) and skeletal animation (skinning) through the same API. Available from `SceneContext`, `UpdateContext`, and `CommandContext`.
 
 ## Requirements
 
 - Load the model first. For asynchronous loading, wait for completion.
 - Target the root Entity returned by `spawn_gltf_model()`. It must have `GltfModelRootComponent` referencing a valid model asset.
 - Register `AnimationSystem` in the Scene. API calls alone do not advance playback or update poses.
-- Only node animation is supported. Skinning and morph targets are not supported; unsupported data produces a load error.
+- Node and skeletal animation are supported. Morph targets and morph animation are not supported and produce a load error.
 - Each instance plays one animation at a time. Blending and layers are not supported.
 
 ## Loading and Playback
@@ -34,6 +34,8 @@ if context.animation_count(entity)? > 0 {
 `play_animation()` adds `AnimationPlayerComponent` if needed and starts the selected animation at time zero. It preserves an existing player's speed and looping settings. Defaults are speed `1.0` and looping enabled.
 
 `AnimationSystem` updates node poses, and `TransformSystem` applies the parent hierarchy before rendering. Do not register the same system for both regular and fixed updates.
+
+For skinned models, the engine runs `SkinningSystem` to update vertex deformation matrices; no manual registration is needed. Multiple instances of the same model have independent playback state controlled through their root Entities.
 
 ## Playback Controls
 

@@ -27,6 +27,8 @@ File loading and glTF parsing run on the worker thread. Vertex conversion, GPU u
 
 On a later frame, `context.gltf_model_asset_id("car").is_ok()` indicates that registration is complete. Create an instance with `spawn_gltf_model("car", transform, None)?`. Track whether it has been spawned to avoid creating an instance every frame. Check the logs if loading fails.
 
+The same API loads skinned glTF / GLB models, with the same support as synchronous loading. Morph targets remain unsupported. See [Animation API](Animation.md) for playback after loading completes.
+
 ## Texture
 
 ```rust

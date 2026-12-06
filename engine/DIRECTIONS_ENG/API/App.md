@@ -73,6 +73,8 @@ Arguments:
 
 The pipeline is selected automatically. Use the registered name with `spawn_gltf_model()` to create an instance.
 
+The same API loads skinned models. Missing normals are generated per triangle, which may increase the vertex count. Morph targets are not supported. See [Animation API](Animation.md) for playback.
+
 ## Loading Textures
 
 ```rust

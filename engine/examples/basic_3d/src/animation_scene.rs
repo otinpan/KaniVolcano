@@ -70,7 +70,7 @@ impl AnimationScene{
             println!("aniation {index}: {}", name.unwrap_or("(unnamed)"));
         }
 
-        let skeletal_model_left=context.spawn_gltf_model(
+        let skeletal_model0=context.spawn_gltf_model(
             "skeletal_model",
             Transform{
                 position: vec3(0.0,1.0,0.0),
@@ -79,18 +79,28 @@ impl AnimationScene{
             },
             None
         )?;
-        let skeletal_model_right=context.spawn_gltf_model(
-            "skeletal_model",
+        let skeletal_model1=context.spawn_gltf_model(
+            "fox",
             Transform{
-                position: vec3(0.0,2.0,0.0),
+                position: vec3(0.0,3.0,0.0),
                 rotation: vec3(90.0,90.0,0.0),
-                ..Default::default()
+                scale: vec3(0.2,0.2,0.2),
+            },
+            None
+        )?;
+
+        let skeletal_model2=context.spawn_gltf_model(
+            "robot",
+            Transform { 
+                position: vec3(0.0, 5.0,0.0), 
+                rotation: vec3(90.0,90.0,0.0),
+                scale: vec3(1.0, 1.0,1.0)
             },
             None
         )?;
 
         anyhow::ensure!(count > 0, "Model 'fox' has no animations");
-        self.bind_commands(context, node_model, skeletal_model_left, skeletal_model_right);
+        self.bind_commands(context, node_model, skeletal_model0, skeletal_model1, skeletal_model2);
         println!("Space: node animation; Left: skeletal model (y=1); Right: skeletal model (y=2)");
 
         Ok(())
@@ -105,8 +115,9 @@ impl AnimationScene{
         &mut self,
         context: &mut SceneContext<'_>, 
         node_anim: EntityId,
-        skeletal_left: EntityId,
-        skeletal_right: EntityId,
+        skeletal0: EntityId,
+        skeletal1: EntityId,
+        skeletal2: EntityId,
     ){
         context.bind_input_command(
             KeyCode::Digit0,
@@ -123,14 +134,19 @@ impl AnimationScene{
         );
 
         context.bind_input_command(
-            KeyCode::ArrowLeft,
+            KeyCode::Digit1,
             InputTrigger::Pressed,
-            StartSkeletalAnimation{ entity: skeletal_left}
+            StartSkeletalAnimation{ entity: skeletal0}
         );
         context.bind_input_command(
-            KeyCode::ArrowRight,
+            KeyCode::Digit2,
             InputTrigger::Pressed,
-            StartSkeletalAnimation{ entity: skeletal_right}
+            StartSkeletalAnimation{ entity: skeletal1}
+        );
+        context.bind_input_command(
+            KeyCode::Digit3,
+            InputTrigger::Pressed,
+            StartSkeletalAnimation{ entity: skeletal2}
         )
     }
 }
