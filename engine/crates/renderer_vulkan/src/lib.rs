@@ -926,6 +926,7 @@ impl VulkanRenderer {
                 pbr_material_descriptor_set_layout: self.data.pbr_material_descriptor_set_layout,
                 light_descriptor_set_layout: self.data.light_descriptor_set_layout,
                 skybox_descriptor_set_layout: self.data.skybox_descriptor_set_layout,
+                skinning_descriptor_set_layout: self.data.skinning_descriptor_set_layout,
                 ..VulkanData::default()
             };
             self.device.device_wait_idle()?;

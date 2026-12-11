@@ -121,7 +121,7 @@ layout(set = 1, binding = 3) uniform sampler2D occlusionSampler;
 2. `skins`を持つnodeに関して、親のnodeとローカル変換行列からグローバル変換行列を作る。Mg=MpMl (Mp: 親をたどった変換行列)
 3. MgにInverse Bind Matrixを適用
 4. `skins`で指定した各`joints`に対して、Skinning行列を計算する。S[i]=inverse(Mg) x G_joints[i] x IBM[j] (S: Skinning行列、G_joints: `joints[i]`のグローバル変換行列)
-4. `skins`を持つnodeは`meshes`を持つ。`mesh`を参照すると頂点情報を得ることが出来る。この頂点情報`position`、`color`、`tex_coord`、`normal`、`tangent`と`skins`で指定した、`joints`と`weights`から、頂点を計算する。p=sum(joints[i] * weights[i] * S[i])
+5. `skins`を持つnodeは`meshes`を持つ。`mesh`を参照すると頂点情報を得ることが出来る。この頂点情報`position`、`color`、`tex_coord`、`normal`、`tangent`と`skins`で指定した、`joints`と`weights`から、頂点を計算する。p=sum(joints[i] * weights[i] * S[i])
 
 KaniVolcanoEngineでは
 ```

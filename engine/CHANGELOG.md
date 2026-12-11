@@ -194,3 +194,7 @@ Fixed job system crashes in optimized builds caused by reusing a previous worker
 * Automatically select the skinned PBR pipeline and set up skinning components when spawning models.
 * Generate flat normals for glTF meshes without normal attributes, preserving UVs and skin weights.
 * Morph animation and animation blending remain unsupported.
+
+## v0.8.2
+
+* Fixed a crash when changing MSAA by preserving the skinning descriptor set layout during pipeline recreation. This also affected scenes without skinned models.
