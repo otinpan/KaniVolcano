@@ -198,3 +198,4 @@ Fixed job system crashes in optimized builds caused by reusing a previous worker
 ## v0.8.2
 
 * Fixed a crash when changing MSAA by preserving the skinning descriptor set layout during pipeline recreation. This also affected scenes without skinned models.
+* Fixed transposed textures on rectangles by correcting the shared UV mapping. This affects both 2D and 3D rectangles, including mesh updates; existing rotation or reflection workarounds may need to be removed.

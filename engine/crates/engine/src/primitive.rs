@@ -246,9 +246,9 @@ fn build_rectangle_source(points: [Vec3; 4], color: Vec3) -> SourceMesh {
     let normal = face_normal(points[0], points[1], points[2]);
     let vertices = vec![
         SourceVertex::new(points[0], color, vec2(0.0, 0.0), normal, None, None),
-        SourceVertex::new(points[1], color, vec2(1.0, 0.0), normal, None, None),
+        SourceVertex::new(points[1], color, vec2(0.0, 1.0), normal, None, None),
         SourceVertex::new(points[2], color, vec2(1.0, 1.0), normal, None, None),
-        SourceVertex::new(points[3], color, vec2(0.0, 1.0), normal, None, None),
+        SourceVertex::new(points[3], color, vec2(1.0, 0.0), normal, None, None),
     ];
 
     let indices = vec![0, 1, 2, 2, 3, 0];
@@ -1088,6 +1088,15 @@ mod tests {
 
         assert_eq!(source.vertices.len(), 4);
         assert_eq!(source.indices, vec![0, 1, 2, 2, 3, 0]);
+        let ui = source.to_ui2d_data();
+        assert_eq!(ui.indices, source.indices);
+        for (vertex, ui_vertex) in source.vertices.iter().zip(&ui.vertices) {
+            // Screen left/right follow local Y; screen top/bottom follow +Z/-Z.
+            let expected_uv = vec2((vertex.pos.y + 1.0) * 0.5, (1.0 - vertex.pos.z) * 0.5);
+            assert_eq!(vertex.tex_coord, expected_uv);
+            assert_eq!(ui_vertex.tex_coord, expected_uv);
+            assert_eq!(ui_vertex.pos, vec2(vertex.pos.y, vertex.pos.z));
+        }
     }
 
     #[test]

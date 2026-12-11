@@ -152,6 +152,8 @@ context.spawn_triangle_3d(
 
 ### Rectangle
 
+2D and 3D rectangles share the same UV convention. `PrimitiveShape::Rectangle` assigns `(0,0)`, `(0,1)`, `(1,1)`, and `(1,0)` to `points[0..4]`, respectively. For a standard 2D rectangle with positive width and height and zero rotation, these are the top-left, bottom-left, bottom-right, and top-right corners, preserving the source image orientation. Regeneration through `update_primitive_mesh()` uses the same mapping.
+
 ```rust
 context.spawn_rectangle_3d(
     vec3(-3.0, -1.0, 1.0),

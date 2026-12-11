@@ -221,6 +221,9 @@ fn create_triangles(&mut self, context: &mut SceneContext<'_>) -> Result<()>{
 ![](../../../assets/tutorial_triangles.png)
 
 ### Rectangle: 四角形の生成
+
+2D・3D矩形は共通のUV規約を使います。`PrimitiveShape::Rectangle`の`points[0..4]`には順に`(0,0)`、`(0,1)`、`(1,1)`、`(1,0)`を割り当てます。標準の正の幅・高さの2D矩形では、回転0で左上・左下・右下・右上に対応し、元画像と同じ向きになります。`update_primitive_mesh()`で再生成した場合も同じです。
+
 ```rust
 fn create_rectangles(&mut self, context: &mut SceneContext<'_>) -> Result<()>{
     let items=vec![
