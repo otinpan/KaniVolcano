@@ -136,7 +136,7 @@ cargo run -p basic_3d
 	- api/asset_load_api.rs: Contextからのロード要求・状態確認
 * ~~サウンド機能~~
 * アニメーションシステム
-* 共通スレッドプール
+* ~~共通スレッドプール~~
 	- fiber base job system
 	- semapho
 	- 依存関係と、停止再開
@@ -148,58 +148,6 @@ cargo run -p basic_3d
 	- ファイバーは紐づけられたカウンタの情報と一緒に待機リストに入る
 	- カウンタがゼロになったら、ジョブは中断したところから再開
 	- ジョブのスリープと再開は、ジョブ自身のファイバーと、各コアにあるジョブシステムの管理ファイバー間で、SwitchToFiber()を呼ぶことで実現
-```
-Job System
-│
-├─ Worker Thread 0
-│   ├─ Manager Fiber
-│   └─ Job Fibers
-│
-├─ Worker Thread 1
-│   ├─ Manager Fiber
-│   └─ Job Fibers
-│
-├─ Ready Job Queue
-├─ Free Fiber Queue
-├─ Ready Fiber Queue
-│
-└─ Waiting List
-    ├─ Fiber A → Counter X
-    ├─ Fiber D → Counter Y
-    └─ Fiber F → Counter X
-```
-```
-Main Thread
-│
-├─ Input Stage
-│
-├─ Command Stage
-│
-├─ Update Stage
-│    │
-│    ├─ ECS Scheduler
-│    │     ↓
-│    │  dependency/access graph
-│    │     ↓
-│    │  Fiber Job System
-│    │     ↓
-│    │  Worker Threads
-│    │
-│    └─ local commandsをmerge
-│
-├─ Fixed Update Stage
-│    └─ 同じJob System
-│
-├─ Asset Registration Stage
-│
-├─ Audio Command Stage
-│
-├─ Render Preparation
-│
-└─ Render Stage
-       ↓
-    Vulkan
-```
 * デバッグ機能
 	- Pause, Resume, Step
 	- 固定タイムステップ
@@ -208,61 +156,72 @@ Main Thread
 	- プロファイリング
 	- Entity数
 	- GPUリソース表示
-* Material
+* ~~Material~~
 	- 実装済み
 		- metallics
 		- roghness
 		- emissive
-	- 未実装
 		- texture
 		- occlusion (遮蔽による効果)
 		- alpha
 		- double_sided
-* アニメーション
-	- `.gltf`: JSON形式、ファイル数は複数
-	- `.glb`: バイナリ、ファイル数1つ
-	- `.gltf`/`.glb`読み込み
-		- mesh: 頂点情報
-		- material
-		- node: 関節の階層
-		- skin: skinで使用する関節一覧
-		- animation: 運動の記述
-		- scene: シーンに含まれる
-	- 静的なモデルの描画
-		- Materia
-* TextureAssetの実装
+		- skin
+* ~~TextureAssetの実装~~
 	- TextureHandleに参照カウンタを作成する
 	- glTFモデルに登録: 異なるtextureごとにインクリメント
 	- glTFモデルの削除: 異なるのtextureごとにデクリメント
 	- EntityにMaterial付与: 使用する異なるtextureごとにインクリメント
 	- Materialの変更: 新しい参照をインクリメント、不要な参照をデクリメント
 	- Entity削除、Material取り外し: 使用していたtextureのデクリメント
-* gltf/glbの読み込み
+* ~~gltf/glbの読み込み~~
 	- gltfクレート
 	- meshの頂点・インデックスの読み込み
 	- 頂点位置・法線・UVの読み込み
 	- マテリアルとテクスチャ
 	- NodeのTransformと親子階層
 	- 描画
-* Skeletal animationの実装: 関節階層と姿勢の計算
-	- 関節階層の構造体を実装
-	- 親子関係に基づいてグローバル行列の計算
-	- 関節の回転に応じて、子関節も連動
-* Skinningの実装: 関節を手動で回してメッシュを変形
-	- `gltf_primitive_to_source()`: `GltfPrimitive` -> `SourceMesh`
-	- `source.to_skinned_data()`: `SourceMesh` -> `MeshData<SkinnedVertex>`
-	- `load_mesh_from_data()`: `MeshData<SkinnedVertex>` -> `MeshHandle`
-	- `SkinnedVertex`のdescriptor, attribute, binding
-	- pipelineの作成
-	- `spawn_gltf_model`で`node.skin.is_some()`のときは`PipelineKey::SkinnedPbr3D`を使う
-* Animation: キーフレームの保存と補完
+* ~~Animation: キーフレームの保存と補完~~
 	- CPU処理
 	- LINEAR補完
 	- 任意の時刻を指定し、期待通りの関節の位置、回転、スケール
-* AnimationPlayer: アニメーションの再生・ループ・停止
+* ~~AnimationPlayer: アニメーションの再生・ループ・停止~~
 	- 再生機能
 	- gltfから読み込んだ歩行アニメーションが自動的に再生される
-* ECSとの統合
+* Morph Animation
+	- CPU 
+		- glTFモデルの読み込み (Skin -> Skinned, No Skin -> Lit3D 頂点データに追加で送信するものはない)
+		- targetをGPUへ転送 (SSBOに連続する領域に保存 `morph_target_buffer`)
+			- targetに法線差分がある -> その法線をweightに掛けて、基準法線に加算
+			- targetに法線差分がない -> 基本法線を使う or 事前に計算
+				- (基本位置 + targetの差分)から法線を生成
+				- 法線差分 = target適用後の法線 - 基本法線
+		- 再生時刻からweightを補間 (weightsもSSBOに保存 `morph_weight_buffer`)
+		- weightをGPUへ転送
+	- GPU
+		- push constantsで開始位置、個数を取得
+		- 各頂点へ差分を加算 (pos += weight[i]*target[i])
+	- MorphComponent
+* 差分法線の計算と保存
+	- targetに法線情報がない場合がある
+	- 基本頂点のように事前に法線を計算
+	- (基本座標 + target差分)から法線を生成
+	- 法線差分 = target適用後の法線 - 基本法線
+	- SSBOに差分を確保
+* 現状SSBO領域は自動的に解放されない -> Scene切り替え時に解放する
+	- Skinning行列やtargetをSSBOに保存する
+	- これらは毎回SSBOにCPUからコピーしているため、despawnされたとしてもshaderのindexとの整合性はとれている
+	- しかし、解放されるのはrendererが破棄されるタイミングである
+	- 例えば、100体のモデルがspawnされ、その後99体がdespawnされたとしても100体分のSSBO領域が確保されたまま
+	- Scene切り替え時に解放する
+* 任意アニメーションの作成
+	- キーフレームの登録
+	- 再生時刻の指定など
+* ゲーム内でのモーション編集
+* ライトの自由な設定
+	- 位置・方向・色・強度
+* shaderの追加・登録
+* ゲーム内llm
+* コントローラー
 * AIがゲームを解析 -> 仕様書作成 -> 実装エージェント
 	- 解析エージェント <-> プロデューサエージェント <-> 開発エージェント
 	- 小さなC++ゲーム作成
@@ -273,11 +232,6 @@ Main Thread
 	- ベンチマークで測定
 
 * ユーザ定義データの保存、復元
-* UI操作
-	- ボタン
-	- クリック判定
-	- フォーカス
-	- メニュー作成
 * ShaderApi
 	- shader作成
 	- pipelineを指定し、shaderの引数を制限

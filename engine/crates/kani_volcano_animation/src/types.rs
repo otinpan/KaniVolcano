@@ -25,12 +25,14 @@ pub struct ModelNode{
     pub mesh: Option<usize>,
     pub skin: Option<usize>,
     pub transform: NodeTransform,
+    pub weights: Option<Vec<f32>>, // morph animation
 }
 
 #[derive(Debug, Default)]
 pub struct ModelMesh{
     pub name: Option<String>,
     pub primitives: Vec<ModelPrimitive>,
+    pub weights: Option<Vec<f32>>,
 }
 
 #[derive(Debug, Default)]
@@ -47,6 +49,16 @@ pub struct ModelPrimitive{
     pub indices: Option<Vec<u32>>,
     pub material: Option<usize>,
     pub topology: PrimitiveTopology,
+    /// morph target
+    pub targets: Vec<ModelMorphTarget>,
+}
+
+#[derive(Debug, Default)]
+pub struct ModelMorphTarget{
+    /// Deltas from the base vertex attributes; missing attributes have zero delta.
+    pub positions: Option<Vec<[f32; 3]>>,
+    pub normals: Option<Vec<[f32; 3]>>,
+    pub tangents: Option<Vec<[f32; 3]>>,
 }
 
 

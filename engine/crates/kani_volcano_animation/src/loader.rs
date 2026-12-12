@@ -64,12 +64,18 @@ fn parse_scene(scene: gltf::Scene<'_>) -> Result<ModelScene> {
 }
 
 fn parse_node(node: gltf::Node<'_>) -> Result<ModelNode> {
+    if let Some(weights) = node.weights() {
+        let mesh = node.mesh().context("Morph weights require a mesh")?;
+        let count = mesh.primitives().next().map_or(0, |p| p.morph_targets().count());
+        ensure!(weights.len() == count, "Node weight count must match morph target count");
+    }
     Ok(ModelNode {
         name: node.name().map(str::to_owned),
         children: node.children().map(|child| child.index()).collect(),
         mesh: node.mesh().map(|mesh| mesh.index()),
         skin: node.skin().map(|skin| skin.index()),
         transform: parse_transform(node.transform()),
+        weights: node.weights().map(|values| values.to_vec()),
     })
 }
 
@@ -94,9 +100,16 @@ fn parse_mesh(mesh: gltf::Mesh<'_>, buffers: &[gltf::buffer::Data]) -> Result<Mo
     for primitive in mesh.primitives() {
         primitives.push(parse_primitive(primitive, buffers)?);
     }
+    let count = primitives.first().map_or(0, |p| p.targets.len());
+    ensure!(primitives.iter().all(|p| p.targets.len() == count),
+        "Mesh primitives must have the same morph target count");
+    if let Some(weights) = mesh.weights() {
+        ensure!(weights.len() == count, "Mesh weight count must match morph target count");
+    }
     Ok(ModelMesh {
         name: mesh.name().map(str::to_owned),
         primitives,
+        weights: mesh.weights().map(|values| values.to_vec()),
     })
 }
 
@@ -104,10 +117,6 @@ fn parse_primitive(
     primitive: gltf::Primitive<'_>,
     buffers: &[gltf::buffer::Data],
 ) -> Result<ModelPrimitive> {
-    ensure!(
-        primitive.morph_targets().next().is_none(),
-        "Morph targets are not supported"
-    );
     let topology = match primitive.mode() {
         gltf::mesh::Mode::Points => PrimitiveTopology::Points,
         gltf::mesh::Mode::Lines => PrimitiveTopology::Lines,
@@ -116,6 +125,21 @@ fn parse_primitive(
     };
     let reader =
         primitive.reader(|buffer| buffers.get(buffer.index()).map(|data| data.0.as_slice()));
+    let positions: Vec<_> = reader.read_positions()
+        .context("Missing or unreadable POSITION")?.collect();
+    let targets = reader.read_morph_targets().map(|(positions, normals, tangents)| {
+        ModelMorphTarget {
+            positions: positions.map(|values| values.collect()),
+            normals: normals.map(|values| values.collect()),
+            tangents: tangents.map(|values| values.collect()),
+        }
+    }).collect::<Vec<_>>();
+    for target in &targets {
+        for deltas in [&target.positions, &target.normals, &target.tangents].into_iter().flatten() {
+            ensure!(deltas.len() == positions.len(),
+                "Morph attribute count must match position count");
+        }
+    }
     let joints = reader
         .read_joints(0)
         .map(|values| values.into_u16().collect());
@@ -127,10 +151,8 @@ fn parse_primitive(
         "JOINTS_0 and WEIGHTS_0 must be present together"
     );
     Ok(ModelPrimitive {
-        positions: reader
-            .read_positions()
-            .context("Missing or unreadable POSITION")?
-            .collect(),
+        positions,
+        targets,
         normal: reader.read_normals().map(|values| values.collect()),
         tangents: reader.read_tangents().map(|values| values.collect()),
         joints,
