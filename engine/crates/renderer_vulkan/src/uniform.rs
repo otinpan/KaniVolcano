@@ -73,6 +73,31 @@ pub unsafe fn create_skinning_descriptor_set_layout(
     Ok(())
 }
 
+pub unsafe fn create_morph_descriptor_set_layout(
+    device: &Device,
+    data: &mut VulkanData,
+) -> Result<()>{
+    let bindings = &[
+        // Fixed per-mesh target deltas.
+        // binding0: target SSBO
+        vk::DescriptorSetLayoutBinding::builder()
+            .binding(0)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .descriptor_count(1)
+            .stage_flags(vk::ShaderStageFlags::VERTEX),
+        // Per-draw header and weights, selected by a dynamic byte offset.
+        // binding1: header + weights SSBO
+        vk::DescriptorSetLayoutBinding::builder()
+            .binding(1)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER_DYNAMIC)
+            .descriptor_count(1)
+            .stage_flags(vk::ShaderStageFlags::VERTEX),
+    ];
+    let info = vk::DescriptorSetLayoutCreateInfo::builder().bindings(bindings);
+    data.morph_descriptor_set_layout = device.create_descriptor_set_layout(&info, None)?;
+    Ok(())
+}
+
 pub unsafe fn create_pbr_descriptor_set_layout(device: &Device, data: &mut VulkanData) -> Result<()>{
     let bindings=[
         vk::DescriptorSetLayoutBinding::builder()
@@ -323,6 +348,58 @@ pub unsafe fn create_skinning_descriptor_sets(device: &Device, data: &mut Vulkan
     Ok(())
 }
 
+/// Reserve one set per currently loaded morph mesh and frame slot.
+pub unsafe fn create_morph_descriptor_pool(device: &Device, data: &mut VulkanData) -> Result<()> {
+    anyhow::ensure!(data.morph_descriptor_pool.is_null(), "Morph descriptor pool already exists");
+    let mesh_count = data.meshes.iter().flatten().filter(|mesh| mesh.morph.is_some()).count();
+    let count = mesh_count.checked_mul(super::MAX_FRAMES_IN_FLIGHT)
+        .ok_or_else(|| anyhow::anyhow!("Morph descriptor count overflow"))?;
+    let count = u32::try_from(count)?;
+    if count == 0 { return Ok(()); }
+    let sizes = [
+        vk::DescriptorPoolSize::builder()
+            .type_(vk::DescriptorType::STORAGE_BUFFER)
+            .descriptor_count(count),
+        vk::DescriptorPoolSize::builder()
+            .type_(vk::DescriptorType::STORAGE_BUFFER_DYNAMIC)
+            .descriptor_count(count),
+    ];
+    let info = vk::DescriptorPoolCreateInfo::builder()
+        .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET)
+        .pool_sizes(&sizes)
+        .max_sets(count);
+    data.morph_descriptor_pool = device.create_descriptor_pool(&info, None)?;
+    Ok(())
+}
+
+/// Index by mesh_index * MAX_FRAMES_IN_FLIGHT + frame; non-morph slots are null.
+/// Both buffer bindings must be written before use. The pool must have enough capacity.
+pub unsafe fn create_morph_descriptor_sets(device: &Device, data: &mut VulkanData) -> Result<()> {
+    anyhow::ensure!(data.morph_descriptor_sets.is_empty(), "Morph descriptor sets already exist");
+    let frames = super::MAX_FRAMES_IN_FLIGHT;
+    let mesh_indices: Vec<_> = data.meshes.iter().enumerate()
+        .filter_map(|(index, mesh)| mesh.as_ref()?.morph.as_ref().map(|_| index))
+        .collect();
+    if mesh_indices.is_empty() { return Ok(()); }
+    anyhow::ensure!(!data.morph_descriptor_pool.is_null() && !data.morph_descriptor_set_layout.is_null(),
+        "Morph descriptor pool and layout must be created first");
+    let count = mesh_indices.len().checked_mul(frames)
+        .ok_or_else(|| anyhow::anyhow!("Morph descriptor count overflow"))?;
+    u32::try_from(count)?;
+    let slots = data.meshes.len().checked_mul(frames)
+        .ok_or_else(|| anyhow::anyhow!("Morph descriptor slot count overflow"))?;
+    let mut descriptor_sets = vec![vk::DescriptorSet::null(); slots];
+    let layouts = vec![data.morph_descriptor_set_layout; count];
+    let info = vk::DescriptorSetAllocateInfo::builder()
+        .descriptor_pool(data.morph_descriptor_pool)
+        .set_layouts(&layouts);
+    let allocated = device.allocate_descriptor_sets(&info)?;
+    for (mesh_index, sets) in mesh_indices.into_iter().zip(allocated.chunks_exact(frames)) {
+        descriptor_sets[mesh_index * frames..(mesh_index + 1) * frames].copy_from_slice(sets);
+    }
+    data.morph_descriptor_sets = descriptor_sets;
+    Ok(())
+}
 
 pub unsafe fn create_material_descriptor_sets(
     device: &Device,

@@ -36,6 +36,7 @@ pub struct VulkanData {
     pub light_descriptor_set_layout: vk::DescriptorSetLayout,
     pub skybox_descriptor_set_layout: vk::DescriptorSetLayout,
     pub skinning_descriptor_set_layout: vk::DescriptorSetLayout,
+    pub morph_descriptor_set_layout: vk::DescriptorSetLayout,
     pub global_descriptor_sets: Vec<vk::DescriptorSet>,
     pub pbr_global_descriptor_sets: Vec<vk::DescriptorSet>,
     pub material_descriptor_sets: Vec<Option<MaterialDescriptor>>,
@@ -46,6 +47,8 @@ pub struct VulkanData {
     pub skybox_descriptor_sets: Vec<vk::DescriptorSet>,
     pub skinning_descriptor_sets: Vec<vk::DescriptorSet>,
     pub skinning_descriptor_pool: vk::DescriptorPool,
+    pub morph_descriptor_sets: Vec<vk::DescriptorSet>,
+    pub morph_descriptor_pool: vk::DescriptorPool,
     pub descriptor_pool: vk::DescriptorPool,
     // Framebuffers
     pub framebuffers: Vec<vk::Framebuffer>,

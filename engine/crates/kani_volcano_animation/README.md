@@ -459,3 +459,10 @@ readonly buffer MorphWeights {
 ```
 
 Morph Animationでは、すでに128bytesを使用しているため、Dynamic Offsetを採用した。
+
+## Shaderとの接続
+Shaderから参照するためには、Descriptor Setを作成する必要がある。Descriptor Setとは、GPU上データの参照情報を保持するDescriptorをまとめたオブジェクトである。SSBOにデータを格納するだけでは、Shaderからデータを参照することはできないため、別途Descriptor Setを作成する必要がある。
+
+
+
+`renderer.render()`では、
