@@ -1209,6 +1209,7 @@ impl VulkanRenderer {
             frame.ranges.resize_with(skins.len(), || SkinningRange { offset: 0, count: 0 });
             return Ok(());
         }
+
         let grow = count > frame.capacity;
         let capacity = if grow {
             let limit = self.instance.get_physical_device_properties(self.data.physical_device)
@@ -1256,6 +1257,7 @@ impl VulkanRenderer {
             offset += skin.len();
         }
         self.device.unmap_memory(memory);
+
         // Update the descriptor set only when the SSBO is reallocated.
         // The shader accesses the skinning matrices through this descriptor set.
         if grow {
@@ -1280,6 +1282,88 @@ impl VulkanRenderer {
     }
 
     unsafe fn upload_morph_weights(&mut self, weights: &[&[f32]]) -> Result<()>{
+        // render() has waited for this frame's fence before calling us.
+        if self.morph_weight_buffers.is_empty() {
+            self.morph_weight_buffers.resize_with(MAX_FRAMES_IN_FLIGHT, || MorphWeightBuffer {
+                buffer: vk::Buffer::null(), memory: vk::DeviceMemory::null(),
+                capacity: 0, ranges: Vec::new(),
+            });
+        }
+        // get current frame buffer
+        let frame = &mut self.morph_weight_buffers[self.frame];
+        frame.ranges.clear();
+        frame.ranges.resize(self.data.render_objects.len(), None);
+        // get alignments of Dynamic Offset
+        let limits = self.instance.get_physical_device_properties(self.data.physical_device).limits;
+        let alignment = usize::try_from(limits.min_storage_buffer_offset_alignment)?.max(1);
+
+        let header_size = size_of::<MorphWeightHeader>();
+        let mut bytes = 0usize;
+        // Plan and validate every range before allocating or mapping GPU memory.
+        for (item, range) in self.data.render_objects.iter().zip(&mut frame.ranges) {
+            if !item.is_visible { continue; }
+            let Some(mesh) = self.data.meshes.get(item.mesh_index.index).and_then(Option::as_ref) else { continue; };
+            let Some(morph) = &mesh.morph else { continue; };
+            let values = item.morph_index.and_then(|index| weights.get(index))
+                .ok_or_else(|| anyhow!("Missing weights for morph mesh"))?;
+
+            anyhow::ensure!(values.len() == morph.target_count as usize,
+                "Morph weight count must match target count");
+            anyhow::ensure!(values.iter().all(|weight| weight.is_finite()), "Morph weights must be finite");
+            let size = values.len().checked_mul(size_of::<f32>()).and_then(|size| size.checked_add(header_size))
+                .ok_or_else(|| anyhow!("Morph weight size overflow"))?;
+            anyhow::ensure!(size as u64 <= limits.max_storage_buffer_range as u64,
+                "Morph weights exceed storage buffer range limit");
+            
+            let padding = (alignment - bytes % alignment) % alignment;
+            let offset = bytes.checked_add(padding).ok_or_else(|| anyhow!("Morph weight offset overflow"))?;
+            let dynamic_offset = u32::try_from(offset)?;
+            bytes = offset.checked_add(size).ok_or_else(|| anyhow!("Morph weight buffer size overflow"))?;
+            *range = Some(MorphWeightRange { offset: dynamic_offset, size: size as vk::DeviceSize });
+        }
+        if bytes == 0 { return Ok(()); }
+
+        let grow = bytes > frame.capacity;
+        let capacity = if grow { bytes.max(frame.capacity.checked_mul(2).unwrap_or(bytes)) } else { frame.capacity };
+        let (buffer, memory) = if grow {
+            create_buffer(&self.instance, &self.device, &self.data, capacity as vk::DeviceSize,
+                vk::BufferUsageFlags::STORAGE_BUFFER,
+                vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT)?
+        } else {
+            (frame.buffer, frame.memory)
+        };
+        let mapped = match self.device.map_memory(memory, 0, bytes as vk::DeviceSize, vk::MemoryMapFlags::empty()) {
+            Ok(mapped) => mapped.cast::<u8>(),
+            Err(error) => {
+                if grow {
+                    self.device.destroy_buffer(buffer, None);
+                    self.device.free_memory(memory, None);
+                }
+                return Err(error.into());
+            }
+        };
+        for (item, range) in self.data.render_objects.iter().zip(&frame.ranges) {
+            let Some(range) = range else { continue; };
+            // All lookups and lengths were validated before mapping.
+            let morph = self.data.meshes[item.mesh_index.index].as_ref().unwrap().morph.as_ref().unwrap();
+            let values = weights[item.morph_index.unwrap()];
+            let header = MorphWeightHeader {
+                vertex_count: morph.vertex_count, target_count: morph.target_count, padding: [0; 2],
+            };
+            let destination = mapped.add(range.offset as usize);
+            // MorphWeightHeader | Weights | padding
+            memcpy((&header as *const MorphWeightHeader).cast::<u8>(), destination, header_size);
+            memcpy(values.as_ptr().cast::<u8>(), destination.add(header_size), std::mem::size_of_val(values));
+        }
+        self.device.unmap_memory(memory);
+        if grow {
+            // Descriptor updates will be connected when morph descriptors are implemented.
+            self.device.destroy_buffer(frame.buffer, None);
+            self.device.free_memory(frame.memory, None);
+            frame.buffer = buffer;
+            frame.memory = memory;
+            frame.capacity = capacity;
+        }
         Ok(())
     }
 
@@ -1302,6 +1386,10 @@ impl VulkanRenderer {
         self.data.skinning_descriptor_set_layout = vk::DescriptorSetLayout::null();
 
         for frame in self.skinning_buffers.drain(..) {
+            self.device.destroy_buffer(frame.buffer, None);
+            self.device.free_memory(frame.memory, None);
+        }
+        for frame in self.morph_weight_buffers.drain(..) {
             self.device.destroy_buffer(frame.buffer, None);
             self.device.free_memory(frame.memory, None);
         }
