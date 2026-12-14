@@ -356,3 +356,106 @@ renderer.device.cmd_push_constants(
     pbr_material_bytes,
 );
 ```
+
+
+# Morph Animation
+```
+モデルのroot Entity
+├─ GltfModelRootComponent
+├─ TransformComponent
+├─ AnimationPlayerComponent
+│
+└─ node Entity
+   ├─ ParentComponent → 親Entity
+   ├─ NodeTransformComponent
+   ├─ GlobalTransformComponent
+   ├─ MorphComponent
+   │  └─ weights (実行中に変更される)
+   │
+   ├─ primitive Entity 
+   │  ├─ ParentComponent
+   │  ├─ TransformComponent
+   │  ├─ GlobalTransformComponent
+   │  ├─ MeshRendererComponent
+   │  └─ VisibilityComponent
+   │
+   └─ child node Entity 
+      ├─ ParentComponent
+      ├─ NodeTransformComponent
+      ├─ GlobalTransformComponent
+      └─ …
+```
+
+Morph Targetsはデータのロード時にMeshと共に格納する。glTFでは、以下のようになっており、`primitives`フィールドに`targets`が含まれる。KaniVolcanoEngineでは、位置やインデックスと共に`target`を`Mesh`としてGPUのSSBOに確保する。ロード時にtargetを確保すれば十分であり、その後更新する必要はない。Entityの解放時も、いままでどおりMeshを解放すれば、自動的にtargetも解放される。
+```jsonc
+"meshes": [
+    {
+        "primitives": [
+            {
+                "attributes": {
+                    "POSITION": 1 // accessors[1]
+                },
+                "indices": 0, // accessors[0]
+                "targets": [
+                    // morph target0
+                    {
+                        "POSITION": 2 // accessors[2]
+                    },
+                    // morph target1
+                    {
+                        "POSITION": 3 // accessors[3]
+                    }
+                ]
+            }
+        ],
+        "weights": [0.0, 0.0]
+    }
+],
+```
+
+
+同じモデルを使用する3つのEntityが存在すると仮定する。
+```rust
+weights = [
+    [0.5, 1.0], // Entity A
+    [1.0, 0.0], // Entity B
+    [0.0, 0.8], // Entity C
+];
+```
+
+SSBOには以下のようなデータが格納される。これはCPUからデータをコピーしている。
+```
+[header[0], weights[0] ([0.5,1])],
+[header[1], weights[1] ([1,0])],
+[header[2], weights[2] ([0,0.8])],
+...
+```
+各Entityは同じMeshを使用するが、Weightが異なるため、描画される形状も異なる。
+シェーダーは各Entityが使用するweightsをSSBOから取得するために、Offsetを知る必要がある。
+
+Skeletal AnimationではSkinning行列がSSBOに格納されていて、それを取得するためにPush ConstantsでOffsetとサイズを渡していた。Morph AnimationではPush ConstantsではなくDynamic Offsetで参照位置を取得する。
+
+Push ConstantsはShaderにインデックスや行列、フラグなどを直接渡すために、`cmd_push_constants()`というVulkan APIを使用していた。アラインメントは4bytes単位であったり、容量の制限 (最低128bytes) という制限がある。
+
+対して、Dynamic Offsetは、Shaderが読むBufferの参照開始位置を変更するために、`cmd_bind_descriptor_sets()`というVulkan APIを使用する。アラインメントはデバイスのBuffer Offset制約に従う。Dynamic Offsetを使用する場合、以下のように書ける。
+
+```rust
+device.cmd_bind_descriptor_sets(
+    command_buffer,
+    vk::PipelineBindPoint::GRAPHICS,
+    pipeline_layout,
+    4,
+    &[descriptor_set],
+    &[dynamic_offset],
+);
+```
+
+Shader側は以下のような感じになる。
+```
+layout(std430, set = 4, binding = 0)
+readonly buffer MorphWeights {
+    float weights[];
+} state;
+```
+
+Morph Animationでは、すでに128bytesを使用しているため、Dynamic Offsetを採用した。

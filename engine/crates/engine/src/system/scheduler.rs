@@ -114,7 +114,7 @@ impl Scheduler {
     }
 
     pub fn reset_scene_runtime(&mut self) {
-        self.render_system.clear_skinning();
+        self.render_system.clear_deformations();
         self.input_system.reset();
         self.debug_input_system.reset();
         self.update_systems.clear();

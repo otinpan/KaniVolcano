@@ -274,6 +274,7 @@ pub struct RenderItem {
     pub is_visible: bool,
     pub draw_order: i32,
     pub skin_index: Option<usize>,
+    pub morph_index: Option<usize>,
 }
 
 #[derive(Clone,Debug)]
@@ -344,4 +345,26 @@ pub struct MorphTargetBuffer{
     pub memory: vk::DeviceMemory,
     pub vertex_count: u32,
     pub target_count: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MorphWeightRange{
+    pub offset: u32, // dynamic offset
+    pub size: vk::DeviceSize,
+}
+
+#[derive(Clone, Debug)]
+pub struct MorphWeightBuffer{
+    pub buffer: vk::Buffer,
+    pub memory: vk::DeviceMemory,
+    pub capacity: usize,
+    pub ranges: Vec<Option<MorphWeightRange>>,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct MorphWeightHeader{
+    pub vertex_count: u32,
+    pub target_count: u32,
+    pub padding: [u32; 2],
 }

@@ -64,7 +64,8 @@ use self::sync::{create_render_finished_semaphores, create_sync_objects};
 use self::types::{Mesh, PbrMaterialDescriptor, RenderSkybox, VulkanData};
 pub use self::types::{
     MeshHandle, PipelineKey, RenderCamera, RenderItem, RenderMaterial, RenderAlphaMode, SkyboxTextureHandle, TextureHandle,
-    TextRenderItem, TextureColorSpace, GltfTextureHandle, SkinningBuffer, SkinningRange, MorphVertexData,
+    TextRenderItem, TextureColorSpace, GltfTextureHandle, SkinningBuffer, SkinningRange, MorphVertexData, MorphWeightBuffer,
+    MorphWeightHeader, MorphWeightRange,
 };
 use self::uniform::{
     create_descriptor_pool, create_global_descriptor_set_layout, create_global_descriptor_sets,
@@ -115,6 +116,7 @@ pub struct VulkanRenderer {
 
     // skeletal animation
     skinning_buffers: Vec<SkinningBuffer>,
+    morph_weight_buffers: Vec<MorphWeightBuffer>,
 }
 
 /// Requested sample count. Unsupported values are rejected by `set_msaa`.
@@ -203,10 +205,14 @@ impl VulkanRenderer {
             text_trace: std::env::var_os("KANI_TEXT_TRACE").is_some(),
             fonts: Vec::new(),
             skinning_buffers: Vec::new(),
+            morph_weight_buffers: Vec::new(),
         })
     }
 
-    pub unsafe fn render(&mut self, window: &Window, skins: &[&[Matrix4<f32>]]) -> Result<()> {
+    pub unsafe fn render(&mut self, window: &Window, skins: &[&[Matrix4<f32>]], weights: &[&[f32]]) -> Result<()> {
+        anyhow::ensure!(self.data.render_objects.iter().all(|item|
+            item.morph_index.is_none_or(|index| index < weights.len())),
+            "Morph index out of range");
         anyhow::ensure!(self.data.render_objects.iter().all(|item|
             item.skin_index.is_none_or(|index| index < skins.len())),
             "RenderItem references missing skin data");
@@ -219,6 +225,7 @@ impl VulkanRenderer {
         self.device
             .wait_for_fences(&[in_flight_fence], true, u64::MAX)?;
         self.upload_skinning_matrices(skins)?;
+        self.upload_morph_weights(weights)?;
         self.text_buffers.completed(self.frame);
         self.text_buffers.trim(&self.device, &mut self.data);
 
@@ -1269,6 +1276,10 @@ impl VulkanRenderer {
             frame.memory = memory;
             frame.capacity = capacity;
         }
+        Ok(())
+    }
+
+    unsafe fn upload_morph_weights(&mut self, weights: &[&[f32]]) -> Result<()>{
         Ok(())
     }
 

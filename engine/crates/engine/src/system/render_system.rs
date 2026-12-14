@@ -1,6 +1,6 @@
 use crate::TransformComponent;
 use std::collections::HashMap;
-use crate::{ParentComponent, SkinningComponent};
+use crate::{ParentComponent, SkinningComponent, MorphComponent};
 use anyhow::{Result, anyhow};
 use renderer_vulkan::{
     RenderCamera, RenderItem, SkyboxTextureHandle, VulkanRenderer,
@@ -174,14 +174,18 @@ impl crate::EntityApi for RenderContext<'_> {
 
 #[derive(Clone, Debug, Default)]
 pub struct RenderSystem {
-    pub(crate) skinning_entities: Vec<EntityId>,
-    skin_indices: HashMap<EntityId, usize>,
+    pub(crate) skinning_entities: Vec<EntityId>, // index -> node Entity
+    skin_indices: HashMap<EntityId, usize>, // node Entity -> index
+    pub(crate) morph_entities: Vec<EntityId>,
+    morph_indices: HashMap<EntityId, usize>,
 }
 
 impl RenderSystem {
-    pub(crate) fn clear_skinning(&mut self) {
+    pub(crate) fn clear_deformations(&mut self) {
         self.skinning_entities.clear();
         self.skin_indices.clear();
+        self.morph_entities.clear();
+        self.morph_indices.clear();
     }
 
     fn skin_index(&mut self, world: &World, entity: EntityId) -> Option<usize> {
@@ -194,9 +198,19 @@ impl RenderSystem {
         }))
     }
 
+    fn morph_index(&mut self, world: &World, entity: EntityId) -> Option<usize> {
+        let node = world.get_component::<ParentComponent>(entity)?.parent;
+        world.get_component::<MorphComponent>(node)?;
+        Some(*self.morph_indices.entry(node).or_insert_with(|| {
+            let index = self.morph_entities.len();
+            self.morph_entities.push(node);
+            index
+        }))
+    }
+
     pub fn update(&mut self, context: &mut RenderContext<'_>) -> Result<()> {
         self.execute_render_commands(context)?;
-        self.clear_skinning();
+        self.clear_deformations();
 
         // render entities whitch have MeshRenderer and Transform
         // if entity have Visibility and it is false, this entity is not be rendered
@@ -213,6 +227,7 @@ impl RenderSystem {
                     .get_component::<DrawOrderComponent>(entity)
                     .map_or(0, |draw_order| draw_order.0),
                 skin_index: self.skin_index(context.world, entity),
+                morph_index: self.morph_index(context.world, entity),
             }) })
             .collect::<Result<Vec<_>>>()?;
 
@@ -320,6 +335,35 @@ mod skinning_tests {
     use super::*;
 
     #[test]
+    fn morph_indices_share_nodes_and_reset_each_frame() {
+        let mut world = World::default();
+        let mut system = RenderSystem::default();
+        let first = world.spawn();
+        let second = world.spawn();
+        for node in [first, second] {
+            world.add_component(node, MorphComponent { weights: vec![0.5] });
+        }
+        let a = world.spawn();
+        let b = world.spawn();
+        let c = world.spawn();
+        let ordinary = world.spawn();
+        world.add_component(a, ParentComponent::new(first));
+        world.add_component(b, ParentComponent::new(first));
+        world.add_component(c, ParentComponent::new(second));
+        assert_eq!(system.morph_index(&world, a), Some(0));
+        assert_eq!(system.morph_index(&world, b), Some(0));
+        assert_eq!(system.morph_index(&world, c), Some(1));
+        assert_eq!(system.morph_index(&world, ordinary), None);
+        world.add_component(ordinary, ParentComponent::new(a));
+        assert_eq!(system.morph_index(&world, ordinary), None);
+        assert_eq!(system.morph_entities, vec![first, second]);
+        system.clear_deformations();
+        assert!(system.morph_entities.is_empty());
+        assert_eq!(system.morph_index(&world, c), Some(0));
+        assert_eq!(system.morph_entities, vec![second]);
+    }
+
+    #[test]
     fn primitives_share_skin_indices_but_instances_do_not() {
         let mut world = World::default();
         let mut system = RenderSystem::default();
@@ -345,7 +389,7 @@ mod skinning_tests {
         world.add_component(ordinary, ParentComponent::new(a));
         assert_eq!(system.skin_index(&world, ordinary), None);
         assert_eq!(system.skinning_entities, vec![first, second]);
-        system.clear_skinning();
+        system.clear_deformations();
         assert!(system.skinning_entities.is_empty());
         assert_eq!(system.skin_index(&world, c), Some(0));
         assert_eq!(system.skinning_entities, vec![second]);

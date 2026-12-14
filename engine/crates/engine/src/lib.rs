@@ -26,7 +26,7 @@ pub use component::{
     CameraComponent, Component, Material, MeshRendererComponent, NameComponent, PendingPrimitiveMeshComponent,
     RotatorComponent, SceneId, SceneOwnedComponent, TagsComponent, VisibilityComponent, TextComponent, TextPipeline, AudioSourceComponent,
     DrawOrderComponent, AlphaMode, ParentComponent, GltfModelRootComponent, NodeTransformComponent,
-    GlobalTransformComponent, TransformComponent, AnimationPlayerComponent, SkinningComponent,
+    GlobalTransformComponent, TransformComponent, AnimationPlayerComponent, SkinningComponent, MorphComponent,
 };
 pub use ecs::{ComponentPool, EntityId, Registry};
 pub use input::Input;

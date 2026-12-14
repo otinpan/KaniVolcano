@@ -8,7 +8,7 @@ use renderer_vulkan::PipelineKey;
 use crate::{
     AssetApi, EntityApi, EntityId, Material, MeshAssetId, MeshRendererComponent, PrimitiveShape, VisibilityComponent,
     DrawOrderComponent, GltfModelAssetId, GltfModelRootComponent, ParentComponent, NodeTransformComponent,
-    SkinningComponent,
+    SkinningComponent, MorphComponent,
 };
 use crate::{
     TextComponent, TextPipeline,
@@ -30,13 +30,24 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
     ensure!(nodes.get(index).context("Invalid glTF node index")?.is_none(),
         "Repeated or cyclic glTF node: {index}");
     // Copy this node's instance data so Resources is no longer borrowed when spawning.
-    let (transform, children, primitives) = {
+    let (transform, children, primitives, morph) = {
         let resources = api.resources();
         let asset = resources.gltf_model_asset(model_id).context("glTF model asset not found")?;
         let node = asset.source.nodes.get(index).context("Invalid glTF node index")?;
         let mut primitives = Vec::new();
+        let mut morph = None;
         if let Some(mesh_index) = node.mesh {
             let mesh = asset.source.meshes.get(mesh_index).context("Invalid glTF mesh index")?;
+            let target_count = mesh.primitives.first().map_or(0, |p| p.targets.len());
+            if target_count > 0 {
+                let weights = node.weights.as_ref().or(mesh.weights.as_ref());
+                if let Some(weights) = weights {
+                    ensure!(weights.len() == target_count, "Morph weight count must match target count");
+                }
+                morph = Some(MorphComponent {
+                    weights: weights.cloned().unwrap_or_else(|| vec![0.0; target_count]),
+                });
+            }
             let ids = asset.meshes.get(mesh_index).context("Missing uploaded mesh")?;
             ensure!(ids.len() == mesh.primitives.len(), "Primitive/mesh asset counts differ");
             for (primitive, &id) in mesh.primitives.iter().zip(ids) {
@@ -61,13 +72,16 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
             }
         }
         // Use NodeTransform, because gltf model nodes use quaternion rotation, not to convert every time.
-        (convert_node_transform(&node.transform)?, node.children.clone(), primitives)
+        (convert_node_transform(&node.transform)?, node.children.clone(), primitives, morph)
     };
     let entity = api.spawn();
     created.push(entity);
     nodes[index] = Some(entity);
     api.add_component(entity, ParentComponent::new(parent))?;
     api.add_component(entity, transform)?;
+    if let Some(morph) = morph {
+        api.add_component(entity, morph)?;
+    }
     for renderer in primitives {
         let primitive = api.spawn();
         created.push(primitive);
@@ -909,6 +923,41 @@ mod tests {
             assert_ne!(context.get_component::<GltfModelRootComponent>(first).unwrap().nodes[0],
                 context.get_component::<GltfModelRootComponent>(second).unwrap().nodes[0]);
         });
+    }
+
+    #[test]
+    fn gltf_spawn_initializes_morph_weights_per_node_and_instance() {
+        for (node_weights, mesh_weights, expected) in [
+            (Some(vec![0.8]), Some(vec![0.3]), vec![0.8]),
+            (None, Some(vec![0.3]), vec![0.3]),
+            (None, None, vec![0.0]),
+        ] {
+            with_context(|context| {
+                let source = GltfModel {
+                    scenes: vec![ModelScene { roots: vec![0], ..Default::default() }],
+                    nodes: vec![ModelNode { mesh: Some(0), weights: node_weights, ..Default::default() }],
+                    meshes: vec![ModelMesh {
+                        weights: mesh_weights,
+                        primitives: vec![ModelPrimitive {
+                            targets: vec![kani_volcano_animation::ModelMorphTarget::default()],
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                };
+                AssetApi::resources_mut(context).register_gltf_model("morph", source,
+                    vec![vec![MeshHandle::new(0, VertexLayout::Lit3D)]], vec![], vec![], false).unwrap();
+                let a = context.spawn_gltf_model("morph", Transform::default(), None).unwrap();
+                let b = context.spawn_gltf_model("morph", Transform::default(), None).unwrap();
+                let node_a = context.get_component::<GltfModelRootComponent>(a).unwrap().nodes[0].unwrap();
+                let node_b = context.get_component::<GltfModelRootComponent>(b).unwrap().nodes[0].unwrap();
+                assert!(!context.has_component::<MorphComponent>(a));
+                assert_eq!(context.get_component::<MorphComponent>(node_a).unwrap().weights, expected);
+                context.world_mut().get_component_mut::<MorphComponent>(node_a).unwrap().weights[0] = 2.0;
+                assert_eq!(context.get_component::<MorphComponent>(node_b).unwrap().weights, expected);
+            });
+        }
     }
 
     #[test]

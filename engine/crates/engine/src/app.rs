@@ -132,7 +132,12 @@ impl App {
                 .map(|skin| skin.matrices.as_slice())
                 .with_context(|| format!("SkinningComponent missing for {entity:?}"))
         }).collect::<Result<Vec<_>>>()?;
-        self.renderer.render(window, &skins)
+        let weights = self.scheduler.render_system.morph_entities.iter().map(|&entity| {
+            self.world.get_component::<crate::MorphComponent>(entity)
+                .map(|morph| morph.weights.as_slice())
+                .with_context(|| format!("MorphComponent missing for {entity:?}"))
+        }).collect::<Result<Vec<_>>>()?;
+        self.renderer.render(window, &skins, &weights)
     }
 
     pub fn update(&mut self) -> Result<()> {
