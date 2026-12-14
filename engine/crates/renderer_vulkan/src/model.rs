@@ -243,7 +243,7 @@ pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<(SourceMes
         vertices = flat_vertices;
     }
 
-    // Convert morph targets into GPU-ready, target-maor vertex data.
+    // Convert morph targets into GPU-ready, target-major vertex data.
     // Preserve the base vertex order, duplicate deltas as needed, and fill missing attributes with zeros.
     // allocate Vec memory (vertices*targets)
     let mut morph_data = Vec::with_capacity(vertices.len().checked_mul(primitive.targets.len())

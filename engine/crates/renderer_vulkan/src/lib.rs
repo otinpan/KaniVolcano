@@ -365,9 +365,16 @@ impl VulkanRenderer {
                         self.load_mesh_from_data(source.to_lit3d_data(), VertexLayout::Lit3D)?
                     };
 
-                    
-
                     uploaded.push(handle);
+
+                    if !primitive.targets.is_empty(){
+                        self.upload_morph_targets(
+                            handle,
+                            &morph_data,
+                            source.vertices.len(),
+                            primitive.targets.len(),
+                        )?;
+                    }
                     primitive_handles.push(handle);
                 }
 
@@ -550,6 +557,67 @@ impl VulkanRenderer {
         Ok(handles[0])
     }
 
+    /// allocate SSBO and sent targets through staging buffer
+    /// succeed -> Mesh.morph, fail -> destroy buffer
+    unsafe fn upload_morph_targets(
+        &mut self,
+        mesh: MeshHandle,
+        data: &[MorphVertexData],
+        vertex_count: usize,
+        target_count: usize,
+    ) -> Result<()>{
+        let slot = self.data.meshes.get(mesh.index).and_then(Option::as_ref)
+            .ok_or_else(|| anyhow!("Mesh not found: {}", mesh.index))?;
+        anyhow::ensure!(slot.vertex_layout == mesh.vertex_layout, "Mesh vertex layout mismatch");
+        anyhow::ensure!(slot.morph.is_none(), "Mesh already has morph targets");
+        anyhow::ensure!(vertex_count > 0 && target_count > 0, "Morph counts must be nonzero");
+        anyhow::ensure!(vertex_count.checked_mul(target_count) == Some(data.len()),
+            "Morph data count must match vertex count times target count");
+
+        let vertex_count = u32::try_from(vertex_count)?;
+        let target_count = u32::try_from(target_count)?;
+        let size = data.len().checked_mul(size_of::<MorphVertexData>())
+            .ok_or_else(|| anyhow!("Morph buffer size overflow"))? as vk::DeviceSize;
+        let limits = self.instance.get_physical_device_properties(self.data.physical_device).limits;
+        anyhow::ensure!(size <= limits.max_storage_buffer_range as u64,
+            "Morph targets exceed storage buffer limits");
+
+        // create staging buffer
+        let (staging, staging_memory) = create_buffer(
+            &self.instance, &self.device, &self.data, size,
+            vk::BufferUsageFlags::TRANSFER_SRC,
+            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
+        )?;
+
+        let mut buffer = vk::Buffer::null();
+        let mut memory = vk::DeviceMemory::null();
+        // mapping cpu address space and get pointer
+        let result = (|| -> Result<()> {
+            let mapped = self.device.map_memory(staging_memory, 0, size, vk::MemoryMapFlags::empty())?;
+            memcpy(data.as_ptr().cast::<u8>(), mapped.cast::<u8>(), size as usize);
+            self.device.unmap_memory(staging_memory);
+
+            // create SSBO to store morph targets
+            (buffer, memory) = create_buffer(
+                &self.instance, &self.device, &self.data, size,
+                vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
+                vk::MemoryPropertyFlags::DEVICE_LOCAL,
+            )?;
+            // copy data in staging to SSBO buffer
+            copy_buffer(&self.device, &self.data, staging, buffer, size)
+        })();
+        // If upload completion is unknown, defer destruction until GPU completion.
+        buffer::release_upload_buffer(&self.device, &self.data, staging, staging_memory);
+        if let Err(error) = result {
+            buffer::release_upload_buffer(&self.device, &self.data, buffer, memory);
+            return Err(error);
+        }
+        self.data.meshes[mesh.index].as_mut().unwrap().morph = Some(types::MorphTargetBuffer {
+            buffer, memory, vertex_count, target_count,
+        });
+        Ok(())
+    }
+
     // Create pbr descriptor sets that not cached.
     unsafe fn prepare_pbr_material_descriptors(&mut self) -> Result<()> {
         let mut missing = std::collections::HashSet::new();
@@ -730,6 +798,10 @@ impl VulkanRenderer {
             self.device.destroy_buffer(old_mesh.index_buffer, None);
             self.device.free_memory(old_mesh.vertex_buffer_memory, None);
             self.device.destroy_buffer(old_mesh.vertex_buffer, None);
+            if let Some(morph) = old_mesh.morph {
+                self.device.destroy_buffer(morph.buffer, None);
+                self.device.free_memory(morph.memory, None);
+            }
         }
 
         Ok(())
@@ -815,6 +887,10 @@ impl VulkanRenderer {
         self.device.destroy_buffer(mesh.vertex_buffer, None);
         self.device.free_memory(mesh.vertex_buffer_memory, None);
 
+        if let Some(morph) = mesh.morph {
+            self.device.destroy_buffer(morph.buffer, None);
+            self.device.free_memory(morph.memory, None);
+        }
         Ok(())
     }
 
@@ -1279,6 +1355,10 @@ impl VulkanRenderer {
             self.device.destroy_buffer(mesh.index_buffer, None);
             self.device.free_memory(mesh.vertex_buffer_memory, None);
             self.device.destroy_buffer(mesh.vertex_buffer, None);
+            if let Some(morph) = mesh.morph {
+                self.device.destroy_buffer(morph.buffer, None);
+                self.device.free_memory(morph.memory, None);
+            }
         });
         self.device
             .destroy_command_pool(self.data.command_pool, None);

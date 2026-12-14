@@ -122,6 +122,9 @@ pub struct Mesh {
 
     pub index_count: u32,
     pub vertex_layout: VertexLayout,
+
+    // morph animation
+    pub morph: Option<MorphTargetBuffer>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -333,4 +336,12 @@ pub struct MorphVertexData{
     pub position: [f32; 4],
     pub normal: [f32; 4],
     pub tangent: [f32; 4],
+}
+
+#[derive(Clone, Debug)]
+pub struct MorphTargetBuffer{
+    pub buffer: vk::Buffer,
+    pub memory: vk::DeviceMemory,
+    pub vertex_count: u32,
+    pub target_count: u32,
 }

@@ -144,6 +144,7 @@ impl TextBuffers {
                 index_buffer_size: index_capacity,
                 index_count,
                 vertex_layout: VertexLayout::Ui2D,
+                morph: None,
             };
             if let Some(index) = self.free_slots.pop() {
                 data.meshes[index] = Some(mesh);

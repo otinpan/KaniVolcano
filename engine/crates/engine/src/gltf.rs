@@ -66,9 +66,6 @@ pub(crate) unsafe fn upload_and_register_gltf_model(
     let skinned = mesh_skin_usage(&gltf_model)?;
     let mesh_handles: Vec<Vec<MeshHandle>>=renderer.load_meshes_from_gltf(&gltf_model.meshes, &skinned)?;
 
-    // send target to gpu (morph animation) 
-    
-
     // load texture
     let texture_handles = match renderer.load_textures_from_gltf(
         &gltf_model.images,

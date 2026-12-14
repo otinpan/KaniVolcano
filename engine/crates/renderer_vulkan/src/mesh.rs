@@ -45,5 +45,6 @@ pub unsafe fn create_mesh<V>(
         index_buffer_size,
         index_count,
         vertex_layout,
+        morph: None,
     })
 }
