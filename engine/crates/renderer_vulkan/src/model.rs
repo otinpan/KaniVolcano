@@ -9,6 +9,10 @@ use super::vertex::{
     SkinnedVertex, SkinInfluence,
 };
 
+use crate::{
+    MorphVertexData,
+};
+
 use kani_volcano_animation::{
     ModelPrimitive, PrimitiveTopology,
 };
@@ -146,13 +150,19 @@ pub struct MeshData<V> {
 
 /// Converts a triangle primitive, preserving optional joint/weight data.
 /// Missing normals generate flat-shaded faces; absent UVs default to zero.
-pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh> {
+/// Morph deltas are target-major, in output vertex order, with absent attributes zero-filled.
+pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<(SourceMesh, Vec<MorphVertexData>)> {
     ensure!(
         matches!(primitive.topology, PrimitiveTopology::Triangles),
         "Only triangle primitives are currently supported"
     );
     let vertex_count = primitive.positions.len();
     ensure!(vertex_count > 0, "Primitive has no positions");
+    for target in &primitive.targets {
+        for deltas in [&target.positions, &target.normals, &target.tangents].into_iter().flatten() {
+            ensure!(deltas.len() == vertex_count, "Morph attribute count must match position count");
+        }
+    }
     let skin_data = match (&primitive.joints, &primitive.weights) {
         (None, None) => None,
         (Some(joints), Some(weights)) => {
@@ -213,7 +223,7 @@ pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh
     }).collect::<Result<Vec<_>>>()?;
 
     if primitive.normal.is_none() {
-        let count = u32::try_from(indices.len()).context("Too many flat-shaded vertices")?;
+        u32::try_from(indices.len()).context("Too many flat-shaded vertices")?;
         let mut flat_vertices = Vec::with_capacity(indices.len());
         for triangle in indices.chunks_exact(3) {
             let [a, b, c] = [vertices[triangle[0] as usize], vertices[triangle[1] as usize], vertices[triangle[2] as usize]];
@@ -231,15 +241,38 @@ pub fn gltf_primitive_to_source(primitive: &ModelPrimitive) -> Result<SourceMesh
             }
         }
         vertices = flat_vertices;
-        indices.clear();
-        indices.extend(0..count);
     }
 
-    Ok(SourceMesh {
+    // Convert morph targets into GPU-ready, target-maor vertex data.
+    // Preserve the base vertex order, duplicate deltas as needed, and fill missing attributes with zeros.
+    // allocate Vec memory (vertices*targets)
+    let mut morph_data = Vec::with_capacity(vertices.len().checked_mul(primitive.targets.len())
+        .context("Too many morph vertices")?);
+    for target in &primitive.targets {
+        for output_index in 0..vertices.len() {
+            // Preserve the original indices until all targets have been expanded.
+            let index = if primitive.normal.is_none() { indices[output_index] as usize } else { output_index };
+            let delta = |values: &Option<Vec<[f32; 3]>>| {
+                let [x, y, z] = values.as_ref().map_or([0.0; 3], |values| values[index]);
+                [x, y, z, 0.0]
+            };
+            morph_data.push(MorphVertexData {
+                position: delta(&target.positions),
+                normal: delta(&target.normals),
+                tangent: delta(&target.tangents),
+            });
+        }
+    }
+    if primitive.normal.is_none() {
+        indices.clear();
+        indices.extend(0..vertices.len() as u32);
+    }
+
+    Ok((SourceMesh {
         vertices,
         indices,
         topology: SourceTopology::TriangleList,
-    })
+    }, morph_data))
 }
 
 pub fn load_model_source(file_path: &str) -> Result<SourceMesh> {
@@ -327,6 +360,42 @@ mod tests {
     use cgmath::{vec2, vec3};
 
     #[test]
+    fn morph_deltas_follow_vertex_order_and_zero_fill_missing_attributes() {
+        let mut primitive = ModelPrimitive {
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            indices: Some(vec![0, 1, 2, 0, 2, 3]),
+            targets: vec![kani_volcano_animation::ModelMorphTarget {
+                positions: Some((0..4).map(|i| [i as f32, 0.0, 0.0]).collect()),
+                ..Default::default()
+            }, kani_volcano_animation::ModelMorphTarget {
+                normals: Some(vec![[0.0, 0.5, 0.0]; 4]),
+                tangents: Some(vec![[0.25, 0.0, 0.0]; 4]),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        for normal in [None, Some(vec![[0.0, 0.0, 1.0]; 4])] {
+            primitive.normal = normal;
+            let order = if primitive.normal.is_none() { vec![0, 1, 2, 0, 2, 3] } else { vec![0, 1, 2, 3] };
+            let (source, deltas) = gltf_primitive_to_source(&primitive).unwrap();
+            assert_eq!(deltas.len(), source.vertices.len() * 2);
+            for (i, original) in order.into_iter().enumerate() {
+                assert_eq!(deltas[i].position, [original as f32, 0.0, 0.0, 0.0]);
+                assert_eq!(deltas[i].normal, [0.0; 4]);
+                assert_eq!(deltas[i].tangent, [0.0; 4]);
+                let second = &deltas[source.vertices.len() + i];
+                assert_eq!(second.position, [0.0; 4]);
+                assert_eq!(second.normal, [0.0, 0.5, 0.0, 0.0]);
+                assert_eq!(second.tangent, [0.25, 0.0, 0.0, 0.0]);
+            }
+        }
+        primitive.targets[0].positions = Some(vec![]);
+        assert!(gltf_primitive_to_source(&primitive).is_err());
+        primitive.targets.clear();
+        assert!(gltf_primitive_to_source(&primitive).unwrap().1.is_empty());
+    }
+
+    #[test]
     fn missing_normals_preserve_face_edges_and_skin_attributes() {
         let mut primitive = ModelPrimitive {
             positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
@@ -336,7 +405,7 @@ mod tests {
             weights: Some(vec![[1.0, 0.0, 0.0, 0.0]; 4]),
             ..Default::default()
         };
-        let source = gltf_primitive_to_source(&primitive).unwrap();
+        let (source, _) = gltf_primitive_to_source(&primitive).unwrap();
         assert_eq!(source.indices, vec![0, 1, 2, 3, 4, 5]);
         let skinned = source.to_skinned_data().unwrap();
         for (i, vertex) in skinned.vertices.iter().enumerate() {
@@ -346,7 +415,7 @@ mod tests {
             assert_eq!(vertex.weights, [1.0, 0.0, 0.0, 0.0]);
         }
         primitive.indices = Some(vec![0, 0, 0]);
-        assert!(gltf_primitive_to_source(&primitive).unwrap().vertices.iter()
+        assert!(gltf_primitive_to_source(&primitive).unwrap().0.vertices.iter()
             .all(|v| v.normal == vec3(0.0, 0.0, 1.0)));
         primitive.indices = Some(vec![0, 1, 99]);
         assert!(gltf_primitive_to_source(&primitive).is_err());
@@ -362,7 +431,7 @@ mod tests {
             weights: Some(vec![[0.5, 0.25, 0.25, 0.0]; 3]),
             ..Default::default()
         };
-        let mut source = gltf_primitive_to_source(&primitive).unwrap();
+        let (mut source, _) = gltf_primitive_to_source(&primitive).unwrap();
         source.vertices[1].tangent = Some([0.0, 1.0, 0.0, -1.0]);
         let data = source.to_skinned_data().unwrap();
         assert_eq!(data.indices, source.indices);
@@ -388,11 +457,11 @@ mod tests {
             normal: Some(vec![[0.0, 0.0, 1.0]; 3]),
             ..Default::default()
         };
-        assert!(gltf_primitive_to_source(&primitive).unwrap().vertices.iter().all(|v| v.skin.is_none()));
+        assert!(gltf_primitive_to_source(&primitive).unwrap().0.vertices.iter().all(|v| v.skin.is_none()));
         primitive.joints = Some(vec![[3, 2, 1, 0]; 3]);
         assert!(gltf_primitive_to_source(&primitive).is_err());
         primitive.weights = Some(vec![[2.0, 1.0, 1.0, 0.0]; 3]);
-        let source = gltf_primitive_to_source(&primitive).unwrap();
+        let (source, _) = gltf_primitive_to_source(&primitive).unwrap();
         for vertex in source.vertices {
             let skin = vertex.skin.unwrap();
             assert_eq!(skin.joints, [3, 2, 1, 0]);

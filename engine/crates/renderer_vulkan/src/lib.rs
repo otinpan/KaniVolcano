@@ -64,7 +64,7 @@ use self::sync::{create_render_finished_semaphores, create_sync_objects};
 use self::types::{Mesh, PbrMaterialDescriptor, RenderSkybox, VulkanData};
 pub use self::types::{
     MeshHandle, PipelineKey, RenderCamera, RenderItem, RenderMaterial, RenderAlphaMode, SkyboxTextureHandle, TextureHandle,
-    TextRenderItem, TextureColorSpace, GltfTextureHandle, SkinningBuffer, SkinningRange,
+    TextRenderItem, TextureColorSpace, GltfTextureHandle, SkinningBuffer, SkinningRange, MorphVertexData,
 };
 use self::uniform::{
     create_descriptor_pool, create_global_descriptor_set_layout, create_global_descriptor_sets,
@@ -356,13 +356,16 @@ impl VulkanRenderer {
 
                 for primitive in &mesh.primitives{
                     // converts ModelPrimitive into SourceMesh
-                    let source: SourceMesh=gltf_primitive_to_source(primitive)?;
+                    // If there are no normals, create them here
+                    let (source, morph_data): (SourceMesh, Vec<MorphVertexData>)=gltf_primitive_to_source(primitive)?;
                     // upload vertices and indices
                     let handle = if is_skinned {
                         self.load_mesh_from_data(source.to_skinned_data()?, VertexLayout::SkinnedVertex)?
                     } else {
                         self.load_mesh_from_data(source.to_lit3d_data(), VertexLayout::Lit3D)?
                     };
+
+                    
 
                     uploaded.push(handle);
                     primitive_handles.push(handle);

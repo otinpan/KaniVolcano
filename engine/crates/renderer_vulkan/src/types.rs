@@ -326,3 +326,11 @@ pub struct SkinningBuffer{
     pub capacity: usize,
     pub ranges: Vec<SkinningRange>,
 }
+
+
+#[repr(C)]
+pub struct MorphVertexData{
+    pub position: [f32; 4],
+    pub normal: [f32; 4],
+    pub tangent: [f32; 4],
+}

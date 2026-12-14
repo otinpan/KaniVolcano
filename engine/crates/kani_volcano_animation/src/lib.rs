@@ -10,6 +10,6 @@ pub use types::AlphaMode as ModelAlphaMode;
 pub use types::{
     GltfModel, ModelScene, ModelNode, ModelMesh, ModelMaterial, ModelTexture,
     ModelImage, ModelSkin, ModelAnimation, NodeTransform, ModelPrimitive, PrimitiveTopology,
-    AnimationTrack, AnimationValues, Interpolation,
+    AnimationTrack, AnimationValues, Interpolation, ModelMorphTarget,
 };
 
