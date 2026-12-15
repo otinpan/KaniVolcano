@@ -127,6 +127,7 @@ unsafe fn create_pbr3d_variant(
         data.pbr_global_descriptor_set_layout,
         data.pbr_material_descriptor_set_layout,
         data.light_descriptor_set_layout,
+        data.morph_descriptor_set_layout, // set 3
     ];
     let push_constant_ranges = &[vert_push_constant_range, frag_push_constant_range];
     let layout_info = vk::PipelineLayoutCreateInfo::builder()

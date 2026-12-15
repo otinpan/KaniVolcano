@@ -124,6 +124,7 @@ unsafe fn create_skinned_pbr3d_variant(
         data.pbr_material_descriptor_set_layout,
         data.light_descriptor_set_layout,
         data.skinning_descriptor_set_layout,
+        data.morph_descriptor_set_layout, // set 4 (set 3 is skinning)
     ];
     let push_constant_ranges = &[push_constant_range];
     let layout_info = vk::PipelineLayoutCreateInfo::builder()

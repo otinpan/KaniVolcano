@@ -49,6 +49,9 @@ pub struct VulkanData {
     pub skinning_descriptor_pool: vk::DescriptorPool,
     pub morph_descriptor_sets: Vec<Option<MorphDescriptor>>,
     pub morph_descriptor_pools: Vec<MorphDescriptorPool>,
+    pub morph_dummy_descriptor: Option<MorphDescriptor>,
+    pub morph_dummy_buffer: vk::Buffer,
+    pub morph_dummy_memory: vk::DeviceMemory,
     pub descriptor_pool: vk::DescriptorPool,
     // Framebuffers
     pub framebuffers: Vec<vk::Framebuffer>,

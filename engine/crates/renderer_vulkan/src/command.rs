@@ -788,6 +788,29 @@ unsafe fn update_secondary_command_buffer(
                 );
             }
 
+            let (morph_set, morph_offset) = if mesh.morph.is_some() {
+                let index = object.mesh_index.index * super::MAX_FRAMES_IN_FLIGHT + renderer.frame;
+                let descriptor = renderer.data.morph_descriptor_sets.get(index).and_then(Option::as_ref)
+                    .ok_or_else(|| anyhow!("Missing morph descriptor"))?;
+                let frame = renderer.morph_weight_buffers.get(renderer.frame)
+                    .ok_or_else(|| anyhow!("Missing morph weight buffer"))?;
+                let range = frame.ranges.get(model_index).and_then(Option::as_ref)
+                    .ok_or_else(|| anyhow!("Missing morph weight range"))?;
+                (descriptor.set, range.offset)
+            } else {
+                let descriptor = renderer.data.morph_dummy_descriptor.as_ref()
+                    .ok_or_else(|| anyhow!("Missing zero-morph descriptor"))?;
+                (descriptor.set, 0)
+            };
+            renderer.device.cmd_bind_descriptor_sets(
+                command_buffer,
+                vk::PipelineBindPoint::GRAPHICS,
+                pipeline.layout,
+                if skinned { 4 } else { 3 },
+                &[morph_set],
+                &[morph_offset],
+            );
+
             // The skinned pipeline shares its push constant range between both stages.
             let vertex_stages = if skinned {
                 vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT

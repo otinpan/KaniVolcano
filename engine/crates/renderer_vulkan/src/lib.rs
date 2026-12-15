@@ -629,6 +629,13 @@ impl VulkanRenderer {
 
     /// Called after this frame's fence and morph weight upload.
     unsafe fn prepare_morph_descriptors(&mut self) -> Result<()> {
+        if self.data.morph_dummy_descriptor.is_none() && self.data.render_objects.iter().any(|item| {
+            item.is_visible && matches!(item.material.pipeline_key, PipelineKey::Pbr3D | PipelineKey::SkinnedPbr3D)
+                && self.data.meshes.get(item.mesh_index.index).and_then(Option::as_ref)
+                    .is_some_and(|mesh| mesh.morph.is_none())
+        }) {
+            self.create_morph_dummy_descriptor()?;
+        }
         let Some(frame) = self.morph_weight_buffers.get(self.frame) else { return Ok(()); };
         for (item_index, range) in frame.ranges.iter().enumerate() {
             let Some(range) = range else { continue; };
@@ -656,6 +663,43 @@ impl VulkanRenderer {
             descriptor.weight_buffer_generation = frame.generation;
         }
         Ok(())
+    }
+
+    /// One immutable zero buffer/set serves every non-morph instance and frame.
+    unsafe fn create_morph_dummy_descriptor(&mut self) -> Result<()> {
+        let size = size_of::<MorphVertexData>() as vk::DeviceSize;
+        let (buffer, memory) = create_buffer(&self.instance, &self.device, &self.data, size,
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT)?;
+        let result = (|| -> Result<types::MorphDescriptor> {
+            let mapped = self.device.map_memory(memory, 0, size, vk::MemoryMapFlags::empty())?;
+            // Both the target delta and MorphWeightHeader (including target_count) are zero.
+            std::ptr::write_bytes(mapped.cast::<u8>(), 0, size as usize);
+            self.device.unmap_memory(memory);
+            let descriptor = uniform::allocate_morph_descriptor(&self.device, &mut self.data)?;
+            let infos = [vk::DescriptorBufferInfo::builder().buffer(buffer).offset(0).range(size)];
+            let writes = [
+                vk::WriteDescriptorSet::builder().dst_set(descriptor.set).dst_binding(0)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER).buffer_info(&infos),
+                vk::WriteDescriptorSet::builder().dst_set(descriptor.set).dst_binding(1)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER_DYNAMIC).buffer_info(&infos),
+            ];
+            self.device.update_descriptor_sets(&writes, &[] as &[vk::CopyDescriptorSet]);
+            Ok(descriptor)
+        })();
+        match result {
+            Ok(descriptor) => {
+                self.data.morph_dummy_descriptor = Some(descriptor);
+                self.data.morph_dummy_buffer = buffer;
+                self.data.morph_dummy_memory = memory;
+                Ok(())
+            }
+            Err(error) => {
+                self.device.destroy_buffer(buffer, None);
+                self.device.free_memory(memory, None);
+                Err(error)
+            }
+        }
     }
 
     // Create pbr descriptor sets that not cached.
@@ -1434,6 +1478,11 @@ impl VulkanRenderer {
             self.device.destroy_descriptor_pool(pool.handle, None);
         }
         self.data.morph_descriptor_sets.clear();
+        self.data.morph_dummy_descriptor = None;
+        self.device.destroy_buffer(self.data.morph_dummy_buffer, None);
+        self.device.free_memory(self.data.morph_dummy_memory, None);
+        self.data.morph_dummy_buffer = vk::Buffer::null();
+        self.data.morph_dummy_memory = vk::DeviceMemory::null();
         self.device.destroy_descriptor_set_layout(self.data.morph_descriptor_set_layout, None);
         self.data.morph_descriptor_set_layout = vk::DescriptorSetLayout::null();
 

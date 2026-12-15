@@ -380,6 +380,15 @@ pub unsafe fn create_morph_descriptor_sets(
         data.morph_descriptor_sets.resize_with(index + 1, || None);
     }
     if data.morph_descriptor_sets[index].is_some() { return Ok(()); }
+    let descriptor = allocate_morph_descriptor(device, data)?;
+    data.morph_descriptor_sets[index] = Some(descriptor);
+    Ok(())
+}
+
+/// Allocate one set, also used for the shared zero-morph descriptor.
+pub unsafe fn allocate_morph_descriptor(
+    device: &Device, data: &mut VulkanData,
+) -> Result<super::types::MorphDescriptor> {
     let pool_index = match data.morph_descriptor_pools.iter().position(|p| p.live_sets < p.capacity) {
         Some(index) => index,
         None => {
@@ -393,10 +402,9 @@ pub unsafe fn create_morph_descriptor_sets(
         .descriptor_pool(pool.handle).set_layouts(&layouts);
     let set = device.allocate_descriptor_sets(&info)?[0];
     pool.live_sets += 1;
-    data.morph_descriptor_sets[index] = Some(super::types::MorphDescriptor {
+    Ok(super::types::MorphDescriptor {
         set, pool_index, weight_buffer_generation: 0,
-    });
-    Ok(())
+    })
 }
 
 /// Caller must establish GPU completion before releasing a mesh's sets.

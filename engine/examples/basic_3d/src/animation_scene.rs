@@ -99,6 +99,16 @@ impl AnimationScene{
             None
         )?;
 
+        let morph_model=context.spawn_gltf_model(
+            "morph_cube",
+            Transform{
+                position: vec3(0.0, -3.0,0.0),
+                rotation: vec3(90.0,90.0,0.0),
+                ..Default::default()
+            },
+            None
+        )?;
+
         anyhow::ensure!(count > 0, "Model 'fox' has no animations");
         self.bind_commands(context, node_model, skeletal_model0, skeletal_model1, skeletal_model2);
         println!("Space: node animation; Left: skeletal model (y=1); Right: skeletal model (y=2)");
