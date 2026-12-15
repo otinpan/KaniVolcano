@@ -1,7 +1,7 @@
 mod loader;
 mod types;
 mod sample;
-pub use sample::{sample_track, SampledValue};
+pub use sample::{sample_track, sample_weights, SampledValue};
 pub use gltf::image::Format as ModelImageFormat;
 pub use gltf::texture::{MagFilter, MinFilter, WrappingMode};
 pub use loader::load_gltf;

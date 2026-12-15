@@ -277,10 +277,6 @@ fn parse_animation_track(
     buffers: &[gltf::buffer::Data],
 ) -> Result<AnimationTrack> {
     use gltf::animation::util::ReadOutputs;
-    ensure!(
-        channel.target().property() != gltf::animation::Property::MorphTargetWeights,
-        "Morph weight animation is not supported"
-    );
     let reader = channel.reader(|buffer| buffers.get(buffer.index()).map(|data| data.0.as_slice()));
     let time: Vec<f32> = reader
         .read_inputs()
@@ -305,11 +301,20 @@ fn parse_animation_track(
         ReadOutputs::Translations(values) => AnimationValues::Translation(values.collect()),
         ReadOutputs::Rotations(values) => AnimationValues::Rotation(values.into_f32().collect()),
         ReadOutputs::Scales(values) => AnimationValues::Scale(values.collect()),
-        ReadOutputs::MorphTargetWeights(_) => bail!("Morph weight animation is not supported"),
+        ReadOutputs::MorphTargetWeights(values) => {
+            let node = channel.target().node();
+            let mesh = node.mesh().context("Morph animation target requires a mesh")?;
+            let target_count = mesh.primitives().next().map_or(0, |p| p.morph_targets().count());
+            ensure!(target_count > 0, "Morph animation target has no morph targets");
+            let values: Vec<f32> = values.into_f32().collect();
+            ensure!(values.iter().all(|v| v.is_finite()), "Morph animation weights must be finite");
+            AnimationValues::Weights { target_count, values }
+        }
     };
-    let count = match &values {
-        AnimationValues::Translation(values) | AnimationValues::Scale(values) => values.len(),
-        AnimationValues::Rotation(values) => values.len(),
+    let (count, width) = match &values {
+        AnimationValues::Translation(values) | AnimationValues::Scale(values) => (values.len(), 1),
+        AnimationValues::Rotation(values) => (values.len(), 1),
+        AnimationValues::Weights { target_count, values } => (values.len(), *target_count),
     };
     let multiplier = if matches!(interpolation, Interpolation::CubicSpline) {
         3
@@ -317,7 +322,7 @@ fn parse_animation_track(
         1
     };
     ensure!(
-        count == time.len() * multiplier,
+        time.len().checked_mul(multiplier).and_then(|n| n.checked_mul(width)) == Some(count),
         "Animation value count does not match key times"
     );
     Ok(AnimationTrack {
@@ -331,6 +336,39 @@ fn parse_animation_track(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_morph_weight_tracks_and_rejects_wrong_output_count() {
+        let json = r#"{
+            "asset":{"version":"2.0"},
+            "nodes":[{"mesh":0}],
+            "buffers":[{"byteLength":60}],
+            "bufferViews":[
+                {"buffer":0,"byteOffset":0,"byteLength":36},
+                {"buffer":0,"byteOffset":36,"byteLength":8},
+                {"buffer":0,"byteOffset":44,"byteLength":16}
+            ],
+            "accessors":[
+                {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+                {"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[2]},
+                {"bufferView":2,"componentType":5126,"count":4,"type":"SCALAR"}
+            ],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":0},{"POSITION":0}]}]}],
+            "animations":[{"samplers":[{"input":1,"output":2}],
+                "channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}]}]
+        }"#;
+        let values: [f32; 15] = [0.0,0.0,0.0, 1.0,0.0,0.0, 0.0,1.0,0.0, 0.0,2.0, -1.0,2.0,1.0,4.0];
+        let buffers = [gltf::buffer::Data(values.iter().flat_map(|v| v.to_le_bytes()).collect())];
+        let document = gltf::Gltf::from_slice(json.as_bytes()).unwrap().document;
+        let animation = parse_animation(document.animations().next().unwrap(), &buffers).unwrap();
+        assert_eq!(animation.duration, 2.0);
+        let mut output = [0.0; 2];
+        crate::sample_weights(&animation.tracks[0], 1.0, &mut output).unwrap();
+        assert_eq!(output, [0.0, 3.0]);
+        let invalid = json.replace("\"count\":4", "\"count\":3");
+        let document = gltf::Gltf::from_slice(invalid.as_bytes()).unwrap().document;
+        assert!(parse_animation(document.animations().next().unwrap(), &buffers).is_err());
+    }
 
     #[test]
     fn loads_both_containers_and_preserves_scene_and_skin() {

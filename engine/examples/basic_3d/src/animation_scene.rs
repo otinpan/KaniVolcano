@@ -99,18 +99,36 @@ impl AnimationScene{
             None
         )?;
 
-        let morph_model=context.spawn_gltf_model(
+        let morph_model0=context.spawn_gltf_model(
             "morph_cube",
             Transform{
-                position: vec3(0.0, -3.0,0.0),
+                position: vec3(0.0, -5.0,0.0),
+                rotation: vec3(90.0,90.0,0.0),
+                ..Default::default()
+            },
+            None
+        )?;
+        let morph_model1=context.spawn_gltf_model(
+            "morph_sphere",
+            Transform{
+                position: vec3(0.0, -7.0,0.0),
                 rotation: vec3(90.0,90.0,0.0),
                 ..Default::default()
             },
             None
         )?;
 
+
         anyhow::ensure!(count > 0, "Model 'fox' has no animations");
-        self.bind_commands(context, node_model, skeletal_model0, skeletal_model1, skeletal_model2);
+        self.bind_commands(
+            context,
+            node_model,
+            skeletal_model0, 
+            skeletal_model1, 
+            skeletal_model2,
+            morph_model0,
+            morph_model1,
+        );
         println!("Space: node animation; Left: skeletal model (y=1); Right: skeletal model (y=2)");
 
         Ok(())
@@ -128,6 +146,8 @@ impl AnimationScene{
         skeletal0: EntityId,
         skeletal1: EntityId,
         skeletal2: EntityId,
+        morph0: EntityId,
+        morph1: EntityId,
     ){
         context.bind_input_command(
             KeyCode::Digit0,
@@ -157,7 +177,18 @@ impl AnimationScene{
             KeyCode::Digit3,
             InputTrigger::Pressed,
             StartSkeletalAnimation{ entity: skeletal2}
-        )
+        );
+
+        context.bind_input_command(
+            KeyCode::Digit4,
+            InputTrigger::Pressed,
+            StartMorphAnimation{entity: morph0}
+        );
+        context.bind_input_command(
+            KeyCode::Digit5,
+            InputTrigger::Pressed,
+            StartMorphAnimation{entity: morph1}
+        );
     }
 }
 
@@ -188,6 +219,20 @@ struct StartSkeletalAnimation{
 impl Command for StartSkeletalAnimation{
     fn id(&self) -> String{
         format!("start skeletal animation {:?}", self.entity)
+    }
+
+    fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{
+        context.play_animation(self.entity, 0)
+    }
+}
+
+struct StartMorphAnimation{
+    entity: EntityId
+}
+
+impl Command for StartMorphAnimation{
+    fn id(&self) -> String{
+        format!("start morph animation {:?}", self.entity)
     }
 
     fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{

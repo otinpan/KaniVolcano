@@ -122,6 +122,11 @@ unsafe fn load_models(app: &mut App) -> Result<()> {
         "assets/models/morph_cube.glb",
         true,
     )?;
+    app.load_gltf_model(
+        "morph_sphere",
+        "assets/models/morph_sphere.glb",
+        true,
+    )?;
     Ok(())
 }
 

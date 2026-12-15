@@ -24,7 +24,7 @@ impl Scene for MaterialScene {
         context.bind_input_command(
             KeyCode::Digit0,
             InputTrigger::Pressed,
-            ChangeSceneCommand { next_scene: "Basic3dScene".to_string() },
+            ChangeSceneCommand { next_scene: "AnimationScene".to_string() },
         );
         context.spawn_text_ui2d(
             "eng_font",

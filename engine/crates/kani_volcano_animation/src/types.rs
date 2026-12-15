@@ -161,14 +161,14 @@ pub enum Interpolation{
     CubicSpline,
 }
 
-/// Node TRS animation only. The loader must explicitly reject unsupported
-/// morph targets/weight animation rather than silently dropping them.
 /// CubicSpline stores [in_tangent, value, out_tangent] for each key time.
 #[derive(Debug)]
 pub enum AnimationValues{
     Translation(Vec<[f32;3]>),
     Rotation(Vec<[f32;4]>),
     Scale(Vec<[f32; 3]>),
+    /// Flat key-major weights; each cubic tangent/value block contains target_count scalars.
+    Weights { target_count: usize, values: Vec<f32> },
 }
 
 #[derive(Debug, Default)]

@@ -16,6 +16,27 @@ pub enum SampledValue {
 /// Key times must be finite and strictly increasing (validated by the loader).
 /// Sampling takes O(log N) time and allocates no memory.
 pub fn sample_track(track: &AnimationTrack, time: f32) -> Result<SampledValue> {
+    let (a, b, t) = sample_interval(track, time)?;
+
+    // CUBICSPLINE
+    if matches!(track.interpolation, Interpolation::CubicSpline) {
+        return Ok(match &track.values {
+            AnimationValues::Translation(values) =>
+                SampledValue::Translation(cubic(values, &track.time, a, b, t)?),
+            AnimationValues::Scale(values) =>
+                SampledValue::Scale(cubic(values, &track.time, a, b, t)?),
+            AnimationValues::Rotation(values) => {
+                let q = quaternion(cubic(values, &track.time, a, b, t)?)?;
+                SampledValue::Rotation([q.v.x, q.v.y, q.v.z, q.s])
+            }
+            AnimationValues::Weights { .. } => anyhow::bail!("Use sample_weights for morph tracks"),
+        });
+    }
+
+    sample_trs(track, a, b, t)
+}
+
+fn sample_interval(track: &AnimationTrack, time: f32) -> Result<(usize, usize, f32)> {
     ensure!(time.is_finite(), "Invalid animation time");
     ensure!(!track.time.is_empty(), "Animation track has no keys");
 
@@ -36,23 +57,13 @@ pub fn sample_track(track: &AnimationTrack, time: f32) -> Result<SampledValue> {
         (time - track.time[a]) / duration
     };
 
-    // CUBICSPLINE
-    if matches!(track.interpolation, Interpolation::CubicSpline) {
-        return Ok(match &track.values {
-            AnimationValues::Translation(values) =>
-                SampledValue::Translation(cubic(values, &track.time, a, b, t)?),
-            AnimationValues::Scale(values) =>
-                SampledValue::Scale(cubic(values, &track.time, a, b, t)?),
-            AnimationValues::Rotation(values) => {
-                // Interpolate all four components without flipping signs or normalizing tangents.
-                let q = quaternion(cubic(values, &track.time, a, b, t)?)?;
-                SampledValue::Rotation([q.v.x, q.v.y, q.v.z, q.s])
-            }
-        });
-    }
+    Ok((a, b, t))
+}
 
+fn sample_trs(track: &AnimationTrack, a: usize, b: usize, t: f32) -> Result<SampledValue> {
     // STEP / LINEAR
     match &track.values {
+        AnimationValues::Weights { .. } => anyhow::bail!("Use sample_weights for morph tracks"),
         AnimationValues::Translation(values) | AnimationValues::Scale(values) => {
             ensure!(values.len() == track.time.len(), "Invalid animation value count");
             let value = std::array::from_fn(|i| values[a][i] * (1.0 - t) + values[b][i] * t);
@@ -77,6 +88,44 @@ pub fn sample_track(track: &AnimationTrack, time: f32) -> Result<SampledValue> {
             Ok(SampledValue::Rotation([q.v.x, q.v.y, q.v.z, q.s]))
         }
     }
+}
+
+/// Samples into an existing weight slice in O(log(keys) + targets), without allocation.
+/// Uses the same clamping and validated-key-time contract as sample_track.
+pub fn sample_weights(track: &AnimationTrack, time: f32, output: &mut [f32]) -> Result<()> {
+    let AnimationValues::Weights { target_count, values } = &track.values else {
+        anyhow::bail!("Expected a morph weight track");
+    };
+    let width = *target_count;
+    ensure!(width > 0 && output.len() == width, "Invalid morph output length");
+    let cubic = matches!(track.interpolation, Interpolation::CubicSpline);
+    let stride = if cubic { 3 } else { 1 };
+    ensure!(track.time.len().checked_mul(stride).and_then(|n| n.checked_mul(width)) == Some(values.len()),
+        "Invalid morph animation value count");
+    let (a, b, t) = sample_interval(track, time)?;
+    let start = (a * stride + usize::from(cubic)) * width;
+    let end = (b * stride + usize::from(cubic)) * width;
+    if a == b || t == 0.0 {
+        output.copy_from_slice(&values[start..start + width]);
+    } else if cubic {
+        let dt = track.time[b] - track.time[a];
+        let t2 = t * t;
+        let t3 = t2 * t;
+        let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+        let h10 = (t3 - 2.0 * t2 + t) * dt;
+        let h01 = -2.0 * t3 + 3.0 * t2;
+        let h11 = (t3 - t2) * dt;
+        for (i, value) in output.iter_mut().enumerate() {
+            *value = h00 * values[start + i] + h10 * values[start + width + i]
+                + h01 * values[end + i] + h11 * values[end - width + i];
+        }
+    } else {
+        for (i, value) in output.iter_mut().enumerate() {
+            *value = values[start + i] * (1.0 - t) + values[end + i] * t;
+        }
+    }
+    ensure!(output.iter().all(|v| v.is_finite()), "Invalid sampled morph weight");
+    Ok(())
 }
 
 fn cubic<const N: usize>(
@@ -112,6 +161,39 @@ fn quaternion(value: [f32; 4]) -> Result<Quaternion<f32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn morph_weights_sample_all_modes_without_clamping_weights() {
+        let mut track = AnimationTrack {
+            node: 0, time: vec![1.0, 3.0], interpolation: Interpolation::Linear,
+            values: AnimationValues::Weights { target_count: 2, values: vec![-1.0, 2.0, 1.0, 4.0] },
+        };
+        let mut output = [0.0; 2];
+        for (time, expected) in [(0.0, [-1.0, 2.0]), (2.0, [0.0, 3.0]), (3.0, [1.0, 4.0]), (9.0, [1.0, 4.0])] {
+            sample_weights(&track, time, &mut output).unwrap();
+            assert_eq!(output, expected);
+        }
+        track.interpolation = Interpolation::Step;
+        sample_weights(&track, 2.0, &mut output).unwrap();
+        assert_eq!(output, [-1.0, 2.0]);
+        track.interpolation = Interpolation::CubicSpline;
+        track.values = AnimationValues::Weights { target_count: 2, values: vec![
+            99.0, 99.0, 0.0, 2.0, 4.0, 0.0,
+            -2.0, 0.0, 10.0, 4.0, 99.0, 99.0,
+        ] };
+        for (time, expected) in [(0.0, [0.0, 2.0]), (2.0, [6.5, 3.0]), (4.0, [10.0, 4.0])] {
+            sample_weights(&track, time, &mut output).unwrap();
+            assert_eq!(output, expected);
+        }
+        assert!(sample_weights(&track, f32::NAN, &mut output).is_err());
+        assert!(sample_weights(&track, 2.0, &mut [0.0]).is_err());
+        if let AnimationValues::Weights { values, .. } = &mut track.values { values.pop(); }
+        assert!(sample_weights(&track, 2.0, &mut output).is_err());
+        track.time = vec![1.0];
+        track.values = AnimationValues::Weights { target_count: 2, values: vec![0.0, 0.0, 0.2, 0.8, 0.0, 0.0] };
+        sample_weights(&track, 9.0, &mut output).unwrap();
+        assert_eq!(output, [0.2, 0.8]);
+    }
 
     fn translation(interpolation: Interpolation) -> AnimationTrack {
         AnimationTrack { node: 0, time: vec![1.0, 3.0, 4.0], interpolation,
