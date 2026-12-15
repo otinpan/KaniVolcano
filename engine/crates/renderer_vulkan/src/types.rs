@@ -47,8 +47,8 @@ pub struct VulkanData {
     pub skybox_descriptor_sets: Vec<vk::DescriptorSet>,
     pub skinning_descriptor_sets: Vec<vk::DescriptorSet>,
     pub skinning_descriptor_pool: vk::DescriptorPool,
-    pub morph_descriptor_sets: Vec<vk::DescriptorSet>,
-    pub morph_descriptor_pool: vk::DescriptorPool,
+    pub morph_descriptor_sets: Vec<Option<MorphDescriptor>>,
+    pub morph_descriptor_pools: Vec<MorphDescriptorPool>,
     pub descriptor_pool: vk::DescriptorPool,
     // Framebuffers
     pub framebuffers: Vec<vk::Framebuffer>,
@@ -102,6 +102,22 @@ pub struct MaterialDescriptor{
 pub struct PbrMaterialDescriptor{
     pub set: vk::DescriptorSet,
     pub pool_index: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct MorphDescriptor {
+    pub set: vk::DescriptorSet,
+    /// Pool to return this set to when its mesh is released.
+    pub pool_index: usize,
+    /// Generation of the weight buffer currently referenced by this set.
+    pub weight_buffer_generation: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct MorphDescriptorPool {
+    pub handle: vk::DescriptorPool,
+    pub capacity: u32,
+    pub live_sets: u32,
 }
 
 
@@ -361,6 +377,7 @@ pub struct MorphWeightBuffer{
     pub buffer: vk::Buffer,
     pub memory: vk::DeviceMemory,
     pub capacity: usize,
+    pub generation: u64,
     pub ranges: Vec<Option<MorphWeightRange>>,
 }
 

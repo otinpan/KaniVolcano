@@ -386,6 +386,8 @@ renderer.device.cmd_push_constants(
       └─ …
 ```
 
+
+
 Morph Targetsはデータのロード時にMeshと共に格納する。glTFでは、以下のようになっており、`primitives`フィールドに`targets`が含まれる。KaniVolcanoEngineでは、位置やインデックスと共に`target`を`Mesh`としてGPUのSSBOに確保する。ロード時にtargetを確保すれば十分であり、その後更新する必要はない。Entityの解放時も、いままでどおりMeshを解放すれば、自動的にtargetも解放される。
 ```jsonc
 "meshes": [
@@ -466,3 +468,124 @@ Shaderから参照するためには、Descriptor Setを作成する必要があ
 
 
 `renderer.render()`では、
+
+
+
+
+# Morph Animationの流れ
+整理すると、targetはロード時に一度転送、weightsは毎フレーム転送し、descriptorで両方の参照先をshaderへ知らせる構成です。
+
+まず、用語の役割を分けます。
+
+| 用語 | 役割 |
+|---|---|
+| VkBuffer | サイズや用途を持つ、データの入れ物 |
+| VkDeviceMemory | bufferのデータを実際に保存するメモリ |
+| descriptor set | shaderが使うbufferと参照範囲を記録 |
+| descriptor set layout | 各bindingにどの種類の参照を置くかを定義 |
+| descriptor pool | descriptor setsの確保元 |
+| dynamic offset | 描画ごとにweightの読み取り開始位置を切り替える値 |
+
+① ロード時：target差分をGPUへ保存
+
+glTFのprimitive.targets
+  ↓ gltf_primitive_to_source()
+Vec<MorphVertexData>（CPU）
+  ↓ upload_morph_targets()
+target用SSBO（GPU）
+  ↓
+Mesh.morphに管理情報を保存
+
+upload_morph_targets()では、具体的に次を行います。
+
+1. staging用のVkBufferを作成する。
+2. HOST_VISIBLE | HOST_COHERENTなメモリを確保し、bufferへbindする。
+3. そのメモリをmapし、CPUの差分配列をコピーする。
+4. target用のVkBufferを作成する。用途はSTORAGE_BUFFER | TRANSFER_DST。
+5. DEVICE_LOCALなメモリを確保し、target bufferへbindする。
+6. GPUのコピー命令で、stagingからtargetへ転送する。
+7. 転送完了後、stagingを解放する。
+
+targetは固定データなので、この転送は毎フレーム行いません。
+
+———
+
+② spawn時：インスタンスのweightsを用意
+
+node.weights → mesh.weights → 0
+  ↓
+MorphComponent.weights（CPU）
+
+同じモデルを2体spawnしても、target bufferは共有し、weightsはそれぞれ独立して持ちます。
+
+———
+
+③ 毎フレーム：現在のweightsをGPUへコピー
+
+MorphComponent.weights
+  ↓ RenderSystemで対象nodeを収集
+App::render()
+  ↓ スライスの参照を渡す
+renderer.render(window, &skins, &weights)
+  ↓
+upload_morph_weights()
+
+upload_morph_weights()は、現在frameのGPU使用完了を待った後、描画ごとに次のデータを配置します。
+
+共有weight buffer
+├─ 描画Aのヘッダー＋weights
+├─ 必要な余白
+└─ 描画Bのヘッダー＋weights
+
+ヘッダーにはvertex_count・target_countが入ります。
+
+このbufferのメモリはHOST_VISIBLE | HOST_COHERENTなので、stagingを使わず、mapして直接コピーします。容量不足の場合だけbufferとメモリを作り直します。
+
+配置した開始位置と長さは、MorphWeightRangeへ記録します。
+
+———
+
+④ descriptorに、2つのbufferを登録
+
+weight転送の後に、prepare_morph_descriptors()を呼びます。
+
+mesh・frame用のdescriptor set
+├─ binding 0 → そのmeshのtarget buffer
+└─ binding 1 → 現在frameの共有weight buffer
+
+必要なsetがなければpoolから確保します。そして、update_descriptor_sets()で参照先を書き込みます。
+
+ここではデータをコピーしません。bufferのハンドルと参照範囲を登録するだけです。
+
+- 初回：target・weight両方を登録。
+- weight buffer再確保時：weightの参照先を更新。
+- bufferの中身だけ変わった場合：更新不要。
+
+———
+
+⑤ 描画時：参照する範囲を選び、shaderで計算
+
+ここからは、まだ接続していない部分です。
+
+pipeline layoutにmorph用layoutを追加し、commandで次をbindします。
+
+そのmesh・frame用のdescriptor set
+＋
+その描画のMorphWeightRange.offset（dynamic offset）
+
+例えば同じモデルのA・Bなら、
+
+A：同じtarget buffer ＋ Aのweights開始位置
+B：同じtarget buffer ＋ Bのweights開始位置
+
+shaderは、選択されたヘッダーとweightsを読み、target差分を加算します。
+
+変形後の位置
+  = 基本位置
+  + target[0]の位置差分 × weights[0]
+  + target[1]の位置差分 × weights[1]
+  + …
+
+skinもあれば、この後にスキニングを適用します。
+
+現在は①〜④まで実装済みです。残っているのは、⑤のpipeline・command・shaderへの接続です。 また、weightsを時間に応じて補間するAnimationSystem側の対応も、まだこれからです。

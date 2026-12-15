@@ -168,6 +168,7 @@ impl VulkanRenderer {
         create_light_descriptor_set_layout(&device, &mut data)?;
         create_skybox_descriptor_set_layout(&device, &mut data)?;
         uniform::create_skinning_descriptor_set_layout(&device, &mut data)?;
+        uniform::create_morph_descriptor_set_layout(&device, &mut data)?;
         create_pipelines(&device, &mut data)?;
         create_command_pools(&instance, &device, &mut data)?;
         create_color_objects(&instance, &device, &mut data)?;
@@ -226,6 +227,7 @@ impl VulkanRenderer {
             .wait_for_fences(&[in_flight_fence], true, u64::MAX)?;
         self.upload_skinning_matrices(skins)?;
         self.upload_morph_weights(weights)?;
+        self.prepare_morph_descriptors()?;
         self.text_buffers.completed(self.frame);
         self.text_buffers.trim(&self.device, &mut self.data);
 
@@ -625,6 +627,37 @@ impl VulkanRenderer {
         Ok(())
     }
 
+    /// Called after this frame's fence and morph weight upload.
+    unsafe fn prepare_morph_descriptors(&mut self) -> Result<()> {
+        let Some(frame) = self.morph_weight_buffers.get(self.frame) else { return Ok(()); };
+        for (item_index, range) in frame.ranges.iter().enumerate() {
+            let Some(range) = range else { continue; };
+            let mesh_index = self.data.render_objects[item_index].mesh_index.index;
+            uniform::create_morph_descriptor_sets(&self.device, &mut self.data, mesh_index, self.frame)?;
+            let index = mesh_index * MAX_FRAMES_IN_FLIGHT + self.frame;
+            let descriptor = self.data.morph_descriptor_sets[index].as_mut().unwrap();
+            if descriptor.weight_buffer_generation == frame.generation { continue; }
+            let morph = self.data.meshes[mesh_index].as_ref().unwrap().morph.as_ref().unwrap();
+
+            let target_infos = [vk::DescriptorBufferInfo::builder()
+                .buffer(morph.buffer).offset(0)
+                .range(morph.vertex_count as u64 * morph.target_count as u64 * size_of::<MorphVertexData>() as u64)];
+            let weight_infos = [vk::DescriptorBufferInfo::builder()
+                .buffer(frame.buffer).offset(0).range(range.size)];
+
+            let writes = [
+                vk::WriteDescriptorSet::builder().dst_set(descriptor.set).dst_binding(0)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER).buffer_info(&target_infos),
+                vk::WriteDescriptorSet::builder().dst_set(descriptor.set).dst_binding(1)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER_DYNAMIC).buffer_info(&weight_infos),
+            ];
+            let updates = if descriptor.weight_buffer_generation == 0 { &writes[..] } else { &writes[1..] };
+            self.device.update_descriptor_sets(updates, &[] as &[vk::CopyDescriptorSet]);
+            descriptor.weight_buffer_generation = frame.generation;
+        }
+        Ok(())
+    }
+
     // Create pbr descriptor sets that not cached.
     unsafe fn prepare_pbr_material_descriptors(&mut self) -> Result<()> {
         let mut missing = std::collections::HashSet::new();
@@ -795,7 +828,15 @@ impl VulkanRenderer {
                 vertex_layout,
             )?;
 
-            self.device.device_wait_idle()?;
+            let ready = self.device.device_wait_idle().map_err(anyhow::Error::from)
+                .and_then(|_| uniform::free_morph_descriptor_sets(&self.device, &mut self.data, mesh_index));
+            if let Err(error) = ready {
+                self.device.destroy_buffer(new_mesh.index_buffer, None);
+                self.device.free_memory(new_mesh.index_buffer_memory, None);
+                self.device.destroy_buffer(new_mesh.vertex_buffer, None);
+                self.device.free_memory(new_mesh.vertex_buffer_memory, None);
+                return Err(error);
+            }
 
             // old mesh is released
             let old_mesh = self.data.meshes[mesh_index]
@@ -888,6 +929,10 @@ impl VulkanRenderer {
         if let Err(error) = self.device.device_wait_idle() {
             *slot = Some(mesh);
             return Err(error.into());
+        }
+        if let Err(error) = uniform::free_morph_descriptor_sets(&self.device, &mut self.data, mesh_index) {
+            self.data.meshes[mesh_index] = Some(mesh);
+            return Err(error);
         }
         self.device.destroy_buffer(mesh.index_buffer, None);
         self.device.free_memory(mesh.index_buffer_memory, None);
@@ -1013,6 +1058,7 @@ impl VulkanRenderer {
                 light_descriptor_set_layout: self.data.light_descriptor_set_layout,
                 skybox_descriptor_set_layout: self.data.skybox_descriptor_set_layout,
                 skinning_descriptor_set_layout: self.data.skinning_descriptor_set_layout,
+                morph_descriptor_set_layout: self.data.morph_descriptor_set_layout,
                 ..VulkanData::default()
             };
             self.device.device_wait_idle()?;
@@ -1286,7 +1332,7 @@ impl VulkanRenderer {
         if self.morph_weight_buffers.is_empty() {
             self.morph_weight_buffers.resize_with(MAX_FRAMES_IN_FLIGHT, || MorphWeightBuffer {
                 buffer: vk::Buffer::null(), memory: vk::DeviceMemory::null(),
-                capacity: 0, ranges: Vec::new(),
+                capacity: 0, generation: 0, ranges: Vec::new(),
             });
         }
         // get current frame buffer
@@ -1324,6 +1370,9 @@ impl VulkanRenderer {
         if bytes == 0 { return Ok(()); }
 
         let grow = bytes > frame.capacity;
+        let generation = if grow {
+            frame.generation.checked_add(1).ok_or_else(|| anyhow!("Morph buffer generation overflow"))?
+        } else { frame.generation };
         let capacity = if grow { bytes.max(frame.capacity.checked_mul(2).unwrap_or(bytes)) } else { frame.capacity };
         let (buffer, memory) = if grow {
             create_buffer(&self.instance, &self.device, &self.data, capacity as vk::DeviceSize,
@@ -1357,12 +1406,14 @@ impl VulkanRenderer {
         }
         self.device.unmap_memory(memory);
         if grow {
-            // Descriptor updates will be connected when morph descriptors are implemented.
+            // Only this frame's sets can reference the old buffer; its fence has completed.
+            // prepare_morph_descriptors refreshes each set before it is used again.
             self.device.destroy_buffer(frame.buffer, None);
             self.device.free_memory(frame.memory, None);
             frame.buffer = buffer;
             frame.memory = memory;
             frame.capacity = capacity;
+            frame.generation = generation;
         }
         Ok(())
     }
@@ -1378,6 +1429,13 @@ impl VulkanRenderer {
         buffer::drain_upload_cleanup(&self.device, &self.data);
 
         self.destroy_swapchain();
+
+        for pool in self.data.morph_descriptor_pools.drain(..) {
+            self.device.destroy_descriptor_pool(pool.handle, None);
+        }
+        self.data.morph_descriptor_sets.clear();
+        self.device.destroy_descriptor_set_layout(self.data.morph_descriptor_set_layout, None);
+        self.data.morph_descriptor_set_layout = vk::DescriptorSetLayout::null();
 
         self.device.destroy_descriptor_pool(self.data.skinning_descriptor_pool, None);
         self.data.skinning_descriptor_pool = vk::DescriptorPool::null();
