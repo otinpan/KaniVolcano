@@ -199,3 +199,7 @@ Fixed job system crashes in optimized builds caused by reusing a previous worker
 
 * Fixed a crash when changing MSAA by preserving the skinning descriptor set layout during pipeline recreation. This also affected scenes without skinned models.
 * Fixed transposed textures on rectangles by correcting the shared UV mapping. This affects both 2D and 3D rectangles, including mesh updates; existing rotation or reflection workarounds may need to be removed.
+
+## v0.8.3
+* Added glTF/GLB morph target animation support with STEP, LINEAR, and CUBICSPLINE interpolation.
+* Supported position, normal and tangent morph details, including use with skeletal animation.

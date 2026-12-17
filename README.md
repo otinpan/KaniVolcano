@@ -21,12 +21,14 @@ It is designed around ECS, scenes, and context-based APIs so users can create en
 - Debug Pause/Resume
 - Material
 - Loading glTF models and rendering
-- Node Animation system (not morph or skinning yet)
+- Skeletal animation
+- Morph animation
 
 ![](assets/tutorial_font3d.png)
 ![](assets/job_system_profiler.png)
 ![](assets/shooting_game.png)
 ![](assets/material.png)
+![](assets/animation.png)
 
 ## Getting Started
 
