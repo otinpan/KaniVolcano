@@ -231,6 +231,13 @@ cargo run -p basic_3d
 	- エージェント間の協調ループ
 	- ベンチマークで測定
 
+最適化
+* `create_buffer()`によるメモリの確保
+	- Suballocationによって高速化できる可能性
+* Staging Bufferの作成・削除コストの削減
+	- Staging Buffer専用の領域
+	- offset, sizeを切り替えてmap
+
 * ユーザ定義データの保存、復元
 * ShaderApi
 	- shader作成

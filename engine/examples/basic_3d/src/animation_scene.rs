@@ -3,6 +3,12 @@ use anyhow::Result;
 use cgmath::vec3;
 use winit::keyboard::KeyCode;
 use crate::{ChangeSceneCommand};
+use std::{cell::Cell, rc::Rc};
+
+// Key::Delete -> despawn model -> release model
+// Key::Space -> request_load_model -> load model
+// Key::Enter -> spawn_gltf_model -> spawn model
+// Key::Digit5 -> play_animation 
 
 pub struct AnimationScene{
     scene_id: SceneId,
@@ -129,7 +135,7 @@ impl AnimationScene{
             morph_model0,
             morph_model1,
         );
-        println!("Space: node animation; Left: skeletal model (y=1); Right: skeletal model (y=2)");
+        println!("N: node animation; 1-3: skeletal; 4-5: morph; Delete: despawn sphere; Space: load sphere; Enter: spawn sphere");
 
         Ok(())
     }
@@ -149,6 +155,7 @@ impl AnimationScene{
         morph0: EntityId,
         morph1: EntityId,
     ){
+        let morph1 = Rc::new(Cell::new(Some(morph1)));
         context.bind_input_command(
             KeyCode::Digit0,
             InputTrigger::Pressed,
@@ -158,7 +165,7 @@ impl AnimationScene{
         );
 
         context.bind_input_command(
-            KeyCode::Space,
+            KeyCode::KeyN,
             InputTrigger::Pressed,
             StartAnimation { entity: node_anim },
         );
@@ -182,13 +189,40 @@ impl AnimationScene{
         context.bind_input_command(
             KeyCode::Digit4,
             InputTrigger::Pressed,
-            StartMorphAnimation{entity: morph0}
+            StartMorphAnimation{entity: Rc::new(Cell::new(Some(morph0)))}
         );
+
+        context.bind_input_command(
+            KeyCode::Space,
+            InputTrigger::Pressed,
+            LoadAssetsCommand
+        );
+
+        context.bind_input_command(
+            KeyCode::Enter,
+            InputTrigger::Pressed,
+            SpawnGltfModel{
+                entity: Rc::clone(&morph1),
+                name: "morph_sphere".to_string(),
+                transform: Transform{
+                    position: vec3(0.0,-7.0,0.0),
+                    rotation: vec3(90.0,90.0,0.0),
+                    ..Default::default()
+                }
+            }
+        );
+
         context.bind_input_command(
             KeyCode::Digit5,
             InputTrigger::Pressed,
-            StartMorphAnimation{entity: morph1}
+            StartMorphAnimation{entity: Rc::clone(&morph1)}
         );
+
+        context.bind_input_command(
+            KeyCode::Delete,
+            InputTrigger::Pressed,
+            DespawnEntity{entity: morph1}
+        )
     }
 }
 
@@ -212,6 +246,66 @@ impl Command for StartAnimation{
 }
 
 
+struct LoadAssetsCommand;
+
+impl Command for LoadAssetsCommand{
+    fn id(&self) -> String{
+        format!("load_assets")
+    }
+
+    fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{
+        context.request_load_gltf_model(
+            "morph_sphere",
+            "assets/models/morph_sphere.glb",
+            true,
+        );
+
+        Ok(())
+    }
+}
+
+struct SpawnGltfModel{
+    entity: Rc<Cell<Option<EntityId>>>,
+    name: String,
+    transform: Transform,
+}
+
+impl Command for SpawnGltfModel{
+    fn id(&self) -> String{
+        format!("spawn {}", self.name)
+    }
+
+    fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{
+        if self.entity.get().is_some() {
+            return Ok(());
+        }
+        if context.gltf_model_asset_id(&self.name).is_err() {
+            println!("Model '{}' is not loaded yet", self.name);
+            return Ok(());
+        }
+        let entity = context.spawn_gltf_model(self.name.as_str(),self.transform.clone(), None)?;
+        self.entity.set(Some(entity));
+        Ok(())
+    }
+}
+
+struct DespawnEntity{
+    entity: Rc<Cell<Option<EntityId>>>,
+}
+
+impl Command for DespawnEntity{
+    fn id(&self) -> String{
+        format!("despawn assets")
+    }
+
+    fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{
+        if let Some(entity) = self.entity.take() {
+            context.despawn(entity);
+        }
+        Ok(())
+    }
+}
+
 struct StartSkeletalAnimation{
     entity: EntityId
 }
@@ -227,15 +321,18 @@ impl Command for StartSkeletalAnimation{
 }
 
 struct StartMorphAnimation{
-    entity: EntityId
+    entity: Rc<Cell<Option<EntityId>>>,
 }
 
 impl Command for StartMorphAnimation{
     fn id(&self) -> String{
-        format!("start morph animation {:?}", self.entity)
+        format!("start morph animation {:?}", self.entity.get())
     }
 
     fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{
-        context.play_animation(self.entity, 0)
+        if let Some(entity) = self.entity.get() {
+            context.play_animation(entity, 0)?;
+        }
+        Ok(())
     }
 }

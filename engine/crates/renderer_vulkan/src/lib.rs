@@ -1418,6 +1418,7 @@ impl VulkanRenderer {
             frame.generation.checked_add(1).ok_or_else(|| anyhow!("Morph buffer generation overflow"))?
         } else { frame.generation };
         let capacity = if grow { bytes.max(frame.capacity.checked_mul(2).unwrap_or(bytes)) } else { frame.capacity };
+
         let (buffer, memory) = if grow {
             create_buffer(&self.instance, &self.device, &self.data, capacity as vk::DeviceSize,
                 vk::BufferUsageFlags::STORAGE_BUFFER,

@@ -59,7 +59,7 @@ app.load_gltf_model(
 
 を指定します。Pipelineは自動的に決定されます。
 
-skin付きモデルも同じAPIでロードできます。法線がない場合は三角形ごとの法線を自動生成します（頂点数が増える場合があります）。morphは未対応です。再生方法は[Animation API](Animation.md)を参照してください。
+skin・morph target付きモデルも同じAPIでロードできます。基本メッシュの法線がない場合は三角形ごとの法線を自動生成します（頂点数が増える場合があります）。再生方法は[Animation API](Animation.md)を参照してください。
 
 ### `png`ファイルのロード
 ```rust

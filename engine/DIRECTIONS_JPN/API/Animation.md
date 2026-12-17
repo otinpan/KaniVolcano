@@ -1,13 +1,13 @@
 # Animation API
 
-glTF / GLBのnode animation（移動・回転・拡大縮小）とskeletal animation（スキニング）を共通のAPIで再生します。`SceneContext`・`UpdateContext`・`CommandContext`から使用できます。
+glTF / GLBのnode animation（移動・回転・拡大縮小）、skeletal animation（スキニング）、morph animationを共通のAPIで再生します。`SceneContext`・`UpdateContext`・`CommandContext`から使用できます。
 
 ## 前提
 
 - モデルを先にロードしてください。非同期ロードの場合は完了を待ちます。
 - 対象は`spawn_gltf_model()`が返すroot Entityです。`GltfModelRootComponent`と、有効なモデル資産が必要です。
 - `AnimationSystem`をSceneに登録してください。APIだけでは再生時刻や姿勢は更新されません。
-- node animationとskeletal animationに対応しています。morph targets・morph animationは未対応で、ロード時にエラーになります。
+- STEP・LINEAR・CUBICSPLINE補間に対応しています。
 - 1インスタンスで同時に再生できるアニメーションは1つです。ブレンド・レイヤーには未対応です。
 
 ## ロードと再生
@@ -36,6 +36,21 @@ if context.animation_count(entity)? > 0 {
 `AnimationSystem`がnodeの姿勢を更新し、描画前の`TransformSystem`が親子関係を反映します。同じSystemを通常更新と固定更新の両方に登録しないでください。
 
 skin付きモデルでは、エンジンが`SkinningSystem`を実行して頂点変形用の行列を更新します。ユーザによる登録は不要です。同じモデルを複数spawnした場合も、各root Entityで再生状態を独立して操作できます。
+
+## Morph animation
+
+Morph Targetの位置・法線・接線の差分を、weightsに応じて頂点へ適用します。skeletal animationとの併用も可能です。
+
+モデルのロードと`AnimationSystem`の登録後、通常と同じAPIで再生します。選択するアニメーションには、対象nodeのweightsを更新するtrackが必要です。
+
+```rust
+let entity = context.spawn_gltf_model("morph_model", Transform::default(), None)?;
+context.play_animation(entity, 0)?;
+```
+
+- 初期weightsはnode指定、mesh指定の順に使用し、未指定なら0になります。アニメーションがなくても初期weightsは描画に反映されます。
+- `AnimationSystem`が各インスタンスのweightsを更新します。Morph専用Systemの登録は不要です。
+- 法線・接線のtarget差分がない場合、その差分は0として扱います。変形に合わせた差分の自動生成は行いません。
 
 ## 再生操作
 

@@ -27,7 +27,7 @@ context.request_load_gltf_model("car", "assets/models/car.glb", true);
 
 後続フレームで`context.gltf_model_asset_id("car").is_ok()`なら登録済みです。`spawn_gltf_model("car", transform, None)?`でインスタンスを作成できます。毎フレーム生成しないよう、生成済みかどうかを保持してください。ロード失敗時はログを確認します。
 
-skin付きglTF / GLBも同じAPIでロードできます。対応範囲は同期ロードと同じで、morphは未対応です。ロード完了後の再生方法は[Animation API](Animation.md)を参照してください。
+skin・morph target付きglTF / GLBも同じAPIでロードできます。対応範囲は同期ロードと同じです。ロード完了後の再生方法は[Animation API](Animation.md)を参照してください。
 
 ## Texture
 

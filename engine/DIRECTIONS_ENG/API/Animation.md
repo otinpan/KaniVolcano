@@ -1,13 +1,13 @@
 # Animation API
 
-Plays glTF / GLB node animation (translation, rotation, and scale) and skeletal animation (skinning) through the same API. Available from `SceneContext`, `UpdateContext`, and `CommandContext`.
+Plays glTF / GLB node animation (translation, rotation, and scale), skeletal animation (skinning), and morph animation through the same API. Available from `SceneContext`, `UpdateContext`, and `CommandContext`.
 
 ## Requirements
 
 - Load the model first. For asynchronous loading, wait for completion.
 - Target the root Entity returned by `spawn_gltf_model()`. It must have `GltfModelRootComponent` referencing a valid model asset.
 - Register `AnimationSystem` in the Scene. API calls alone do not advance playback or update poses.
-- Node and skeletal animation are supported. Morph targets and morph animation are not supported and produce a load error.
+- STEP, LINEAR, and CUBICSPLINE interpolation are supported.
 - Each instance plays one animation at a time. Blending and layers are not supported.
 
 ## Loading and Playback
@@ -36,6 +36,21 @@ if context.animation_count(entity)? > 0 {
 `AnimationSystem` updates node poses, and `TransformSystem` applies the parent hierarchy before rendering. Do not register the same system for both regular and fixed updates.
 
 For skinned models, the engine runs `SkinningSystem` to update vertex deformation matrices; no manual registration is needed. Multiple instances of the same model have independent playback state controlled through their root Entities.
+
+## Morph Animation
+
+Morph targets apply position, normal, and tangent deltas to vertices according to their weights. They can also be combined with skeletal animation.
+
+After loading the model and registering `AnimationSystem`, use the same playback API. The selected animation must contain a track that updates the target node's weights.
+
+```rust
+let entity = context.spawn_gltf_model("morph_model", Transform::default(), None)?;
+context.play_animation(entity, 0)?;
+```
+
+- Initial weights use node weights first, then mesh weights, or zero if neither is specified. Initial weights affect rendering even without an animation.
+- `AnimationSystem` updates each instance's weights. No separate morph system needs to be registered.
+- Missing normal or tangent target deltas are treated as zero. These deltas are not generated automatically to match the deformation.
 
 ## Playback Controls
 
