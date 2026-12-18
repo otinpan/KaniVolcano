@@ -3,6 +3,7 @@ use crate::{
     MeshAsset, MeshAssetId, PrimitiveType, RenderCommandApi, Resources,
     FontAsset, FontAssetId, AudioAsset, AudioAssetId, AudioEmitterResource, 
     AudioEmitterId, AudioBusResource, AudioBusId, GltfModelAssetId, TextureAssetId, TextureAsset,
+    AnimationAssetId, AnimationAsset, ModelAnimation,
 };
 use anyhow::{Result, anyhow};
 use renderer_vulkan::{SkyboxTextureHandle, VertexLayout};
@@ -131,6 +132,29 @@ pub trait AssetApi {
         self.resources()
             .font_asset_id(name)
             .ok_or_else(|| anyhow!("font not found: {name}"))
+    }
+
+    // animation
+    fn register_animation(
+        &mut self,
+        name: impl Into<String>,
+        animation: ModelAnimation,
+    ) -> Result<AnimationAssetId> {
+        self.resources_mut().register_animation(name, animation)
+    }
+
+    fn animation_assets(&self) -> impl Iterator<Item = (AnimationAssetId, &AnimationAsset)>{
+        self.resources().animation_assets()
+    }
+
+    fn animation_asset_id(&self, name: &str) -> Result<AnimationAssetId>{
+        self.resources()
+            .animation_asset_id(name)
+            .ok_or_else(|| anyhow!("animation not found: {name}"))
+    }
+
+    fn unload_animation(&mut self, id: AnimationAssetId) -> Result<()> {
+        self.resources_mut().unload_animation(id)
     }
 
     // audio

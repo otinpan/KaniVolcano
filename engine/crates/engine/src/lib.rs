@@ -36,6 +36,7 @@ pub use resources::{
     MeshAsset, MeshAssetId, TextureAsset, TextureAssetId, Resources, FontAssetId, FontAsset, AudioAsset, AudioAssetId,
     AudioEmitterId, AudioEmitterResource, AudioBusId, AudioBusResource,
     AudioPlaybackId, AudioPlaybackResource, GltfModelAsset, GltfModelAssetId, GltfTextureHandle,
+    AnimationAsset, AnimationAssetId,
 };
 pub use runner::{EngineConfig, run};
 pub use scene::{Scene, SceneContext};
@@ -55,6 +56,7 @@ pub use system::{
 };
 pub use time::Time;
 pub use kani_volcano_audio::PlaybackSettings;
+pub use kani_volcano_animation::{ModelAnimation, AnimationTrack, AnimationValues, Interpolation,};
 pub use world::World;
 
 pub mod prelude {
@@ -70,6 +72,11 @@ pub mod prelude {
         AudioEmitterSettings, AudioAssetId, AudioBusId, AudioEmitterId, AudioPlaybackId, AudioSend,
         AudioBusSettings, AudioBusType, AudioSourceComponent, PlaybackSettings, JobSystemHandle, DebugPauseCommand,
         DrawOrderComponent, AlphaMode, GltfModelAssetId, GltfModelRootComponent, ParentComponent, TextureAssetId,
+        AnimationAsset, AnimationAssetId,
+    };
+
+    pub use crate::{
+        ModelAnimation, AnimationTrack, AnimationValues, Interpolation,
     };
 
     pub use kani_volcano_math::Transform;

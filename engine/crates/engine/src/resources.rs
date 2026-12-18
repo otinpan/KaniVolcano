@@ -1,5 +1,5 @@
 use crate::{PrimitiveMesh, Material,  PrimitiveType};
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, ensure, Result};
 use cgmath::Vector3;
 use renderer_vulkan::{
     MeshHandle, SkyboxTextureHandle, TextureHandle, VertexLayout,
@@ -9,7 +9,7 @@ use kani_volcano_audio::{
     AudioHandle, AudioBusHandle, AudioEmitterHandle, PlaybackHandle,
 };
 use kani_volcano_animation::{
-    GltfModel,
+    AnimationValues, GltfModel, Interpolation, ModelAnimation,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -102,6 +102,53 @@ pub struct ReleasedGltfModelAssets{
     pub textures: Vec<TextureHandle>,
 }
 
+#[derive(Debug, Default)]
+pub struct AnimationAsset{
+    pub animation: ModelAnimation,
+    pub ref_count: usize,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AnimationAssetId(pub usize);
+
+// Node indices and morph target compatibility depend on the model chosen at playback.
+fn validate_animation(animation: &ModelAnimation) -> Result<f32> {
+    ensure!(!animation.tracks.is_empty(), "Animation has no tracks");
+    let mut channels = HashSet::with_capacity(animation.tracks.len());
+    let mut duration = 0.0_f32;
+    for track in &animation.tracks {
+        let channel = (track.node, std::mem::discriminant(&track.values));
+        ensure!(channels.insert(channel), "Duplicate animation channel on node {}", track.node);
+        let mut last = -1.0;
+        for &time in &track.time {
+            ensure!(time.is_finite() && time >= 0.0 && time > last, "Invalid animation key times");
+            last = time;
+        }
+        ensure!(!track.time.is_empty(), "Animation track has no keys");
+        duration = duration.max(last);
+
+        let stride = if matches!(track.interpolation, Interpolation::CubicSpline) { 3 } else { 1 };
+        let (count, width, values) = match &track.values {
+            AnimationValues::Translation(v) | AnimationValues::Scale(v) => (v.len(), 1, v.as_flattened()),
+            AnimationValues::Rotation(v) => {
+                // Cubic tangents may be zero. Only the middle quaternion is a key value.
+                for q in v.iter().skip(stride / 2).step_by(stride) {
+                    let norm = q.iter().map(|x| x * x).sum::<f32>();
+                    ensure!(norm.is_finite() && norm > 0.0, "Invalid animation quaternion");
+                }
+                (v.len(), 1, v.as_flattened())
+            }
+            AnimationValues::Weights { target_count, values } => {
+                ensure!(*target_count > 0, "Morph track has no targets");
+                (values.len(), *target_count, values.as_slice())
+            }
+        };
+        ensure!(track.time.len().checked_mul(stride).and_then(|n| n.checked_mul(width)) == Some(count),
+            "Animation key and value counts do not match");
+        ensure!(values.iter().all(|v| v.is_finite()), "Invalid animation value");
+    }
+    Ok(duration)
+}
 
 pub struct Resources {
     mesh_assets: Vec<Option<MeshAsset>>,
@@ -126,6 +173,9 @@ pub struct Resources {
     // gltf model
     gltf_model_assets: Vec<Option<GltfModelAsset>>,
     gltf_models: HashMap<String, GltfModelAssetId>,
+    // animation
+    animation_assets: Vec<Option<AnimationAsset>>,
+    animations: HashMap<String, AnimationAssetId>,
 }
 
 impl Resources {
@@ -420,6 +470,20 @@ impl Resources {
         handle
     }
 
+    pub fn register_animation(
+        &mut self,
+        name: impl Into<String>,
+        mut animation: ModelAnimation,
+    ) -> Result<AnimationAssetId>{
+        let name = name.into();
+        ensure!(!self.animations.contains_key(&name), "Animation already registered: {name}");
+        animation.duration = validate_animation(&animation)?;
+        let id = AnimationAssetId(self.animation_assets.len());
+        self.animation_assets.push(Some(AnimationAsset { animation, ref_count: 0 }));
+        self.animations.insert(name, id);
+        Ok(id)
+    }
+
 
     pub(crate) fn register_primitive_mesh(&mut self, mesh: PrimitiveMesh) -> PrimitiveMesh {
         self.primitive_meshes.push(mesh);
@@ -464,6 +528,25 @@ impl Resources {
 
     pub(crate) fn gltf_model_asset(&self, id: GltfModelAssetId) -> Option<&GltfModelAsset> {
         self.gltf_model_assets.get(id.0)?.as_ref()
+    }
+
+    pub fn animation_asset_id(&self, name: &str) -> Option<AnimationAssetId>{
+        self.animations.get(name).copied()
+    }
+
+    pub(crate) fn animation_asset(&self, id: AnimationAssetId) -> Option<&AnimationAsset>{
+        self.animation_assets.get(id.0)?.as_ref()
+    }
+
+    pub(crate) fn animation_assets(&self) -> impl Iterator<Item = (AnimationAssetId, &AnimationAsset)>{
+        self.animation_assets
+            .iter()
+            .enumerate()
+            .filter_map(|(index,animation_asset)|{
+                animation_asset
+                    .as_ref()
+                    .map(|animation_asset| (AnimationAssetId(index), animation_asset))
+            })
     }
 
     pub fn primitive_asset_id(
@@ -677,6 +760,29 @@ impl Resources {
         Ok(())
     }
 
+    pub fn retain_animation(&mut self, id: AnimationAssetId) -> Result<()> {
+        let asset = self.animation_assets.get_mut(id.0).and_then(Option::as_mut)
+            .ok_or_else(|| anyhow!("Animation asset not found: {id:?}"))?;
+        asset.ref_count = asset.ref_count.checked_add(1)
+            .ok_or_else(|| anyhow!("Animation reference count overflow"))?;
+        Ok(())
+    }
+
+    pub fn release_animation(&mut self, id: AnimationAssetId) {
+        if let Some(asset) = self.animation_assets.get_mut(id.0).and_then(Option::as_mut) {
+            asset.ref_count = asset.ref_count.saturating_sub(1);
+        }
+    }
+
+    pub(crate) fn unload_animation(&mut self, id: AnimationAssetId) -> Result<()> {
+        let asset = self.animation_asset(id)
+            .ok_or_else(|| anyhow!("Animation asset not found: {id:?}"))?;
+        ensure!(asset.ref_count == 0, "Animation asset is in use: {id:?}");
+        self.animation_assets[id.0] = None;
+        self.animations.retain(|_, value| *value != id);
+        Ok(())
+    }
+
     pub fn retain_gltf_model(&mut self, id: GltfModelAssetId) -> Result<()>{
         let model=self.gltf_model_assets
             .get_mut(id.0)
@@ -807,12 +913,69 @@ impl Default for Resources {
             next_audio_playback_id: 0,
             gltf_model_assets: Vec::new(),
             gltf_models: HashMap::new(),
+            animation_assets: Vec::new(),
+            animations: HashMap::new(),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use kani_volcano_animation::AnimationTrack;
+
+    fn test_clip() -> ModelAnimation {
+        ModelAnimation {
+            tracks: vec![
+                AnimationTrack {
+                    time: vec![0.0, 2.0],
+                    values: AnimationValues::Weights { target_count: 2, values: vec![0.0, 1.0, 1.0, 0.0] },
+                    ..Default::default()
+                },
+                AnimationTrack {
+                    time: vec![1.0],
+                    interpolation: Interpolation::CubicSpline,
+                    values: AnimationValues::Rotation(vec![[0.0; 4], [0.0, 0.0, 0.0, 1.0], [0.0; 4]]),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn registered_animation_survives_release_until_explicit_unload() {
+        let mut resources = Resources::default();
+        let id = resources.register_animation("attack", test_clip()).unwrap();
+        assert!(resources.register_animation("attack", test_clip()).is_err());
+        assert_eq!(resources.animation_asset_id("attack"), Some(id));
+        assert_eq!(resources.animation_asset(id).unwrap().animation.duration, 2.0);
+        resources.retain_animation(id).unwrap();
+        resources.retain_animation(id).unwrap();
+        resources.release_animation(id);
+        assert!(resources.unload_animation(id).is_err());
+        resources.release_animation(id);
+        assert_eq!(resources.animation_asset(id).unwrap().ref_count, 0);
+        resources.unload_animation(id).unwrap();
+        assert_eq!(resources.animation_asset_id("attack"), None);
+        assert_ne!(resources.register_animation("attack", test_clip()).unwrap(), id);
+        assert!(resources.retain_animation(id).is_err());
+    }
+
+    #[test]
+    fn invalid_animation_does_not_reserve_name() {
+        let mut resources = Resources::default();
+        let mut clip = test_clip();
+        clip.tracks[0].time[1] = 0.0;
+        assert!(resources.register_animation("attack", clip).is_err());
+        let mut clip = test_clip();
+        clip.tracks[0].time.pop();
+        assert!(resources.register_animation("attack", clip).is_err());
+        let mut clip = test_clip();
+        clip.tracks[1].values = AnimationValues::Rotation(vec![[0.0; 4]; 3]);
+        assert!(resources.register_animation("attack", clip).is_err());
+        assert!(resources.register_animation("attack", test_clip()).is_ok());
+    }
+
     #[test]
     fn material_textures_share_ownership_and_release_once() {
         let mut resources = Resources::default();

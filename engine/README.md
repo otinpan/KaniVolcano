@@ -3,6 +3,18 @@
 cargo run -p basic_3d
 ```
 
+| 順序 | 機能 | 最小限の範囲 | 重さ |
+|---|---|---|---|
+| 1 | 任意アニメーション | clip登録、nodeを対象とするtrack、キーフレーム、既存再生APIへの接続 | 中 |
+| 2 | ライト設定API | 位置・方向・色・強度などをゲーム側から変更 | 小〜中 |
+| 3 | コントローラー | ボタン・スティック、デッドゾーン、プレイヤーへの割当 | 中 |
+| 4 | 格闘ゲームの小さな試作 (ゲーム側) | 2体の移動・攻撃・当たり判定・勝敗 | 中 |
+| 5 | ゲーム内モーション編集 (ゲーム側) | 姿勢変更、キー追加、プレビュー、保存・読込 | 中〜大 |
+| 6 | LLMによる自律的なチューニングのためのProfiling機能 | 計測・状態取得・操作 API | 大 | 
+| 7 | ロード最適化・buffer回収 | コピーのバッチ化、必要に応じた容量回収 | 中 |
+| 8 | ネットワーク対戦 | 入力同期、状態保存・復元、切断対応 | 大 |
+| 9 | Suballocation・Staging領域再利用 | 計測結果に基づくメモリ管理改善 | 大 |
+
 # Turbo Engine TODO
 * ~~`App`、`World`、`Renderer`、`Input`、`Time`の責務を分ける~~
 * ~~Entityを導入 -> ゲーム内オブジェクトをIDで管理する~~
@@ -237,6 +249,9 @@ cargo run -p basic_3d
 * Staging Bufferの作成・削除コストの削減
 	- Staging Buffer専用の領域
 	- offset, sizeを切り替えてmap
+* `begin_sible_time_commands`のCommandをwait_idleからfenceに変更
+	- 複数のコピーをまとめてまとめて記録・submitし、待機回数を減らす
+	- Fenceの転送完了を確認し、完了後にStaging Bufferを回収する
 
 * ユーザ定義データの保存、復元
 * ShaderApi
