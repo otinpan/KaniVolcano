@@ -530,6 +530,23 @@ impl Resources {
         self.gltf_model_assets.get(id.0)?.as_ref()
     }
 
+    pub(crate) fn resolve_animation(
+        &self,
+        model_id: GltfModelAssetId,
+        source: crate::AnimationSource,
+    ) -> Result<&ModelAnimation> {
+        use crate::AnimationSource;
+        let model = self.gltf_model_asset(model_id)
+            .ok_or_else(|| anyhow!("Animation model asset not found"))?;
+        match source {
+            AnimationSource::Model(index) => model.source.animations.get(index)
+                .ok_or_else(|| anyhow!("Animation index out of range: {index}")),
+            AnimationSource::Registered(id) => self.animation_asset(id)
+                .map(|asset| &asset.animation)
+                .ok_or_else(|| anyhow!("Animation asset not found: {id:?}")),
+        }
+    }
+
     pub fn animation_asset_id(&self, name: &str) -> Option<AnimationAssetId>{
         self.animations.get(name).copied()
     }

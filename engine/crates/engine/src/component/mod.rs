@@ -28,7 +28,7 @@ mod skinning;
 mod morph;
 
 pub use audio::AudioSourceComponent;
-pub use animation_player::AnimationPlayerComponent;
+pub use animation_player::{AnimationPlayerComponent, AnimationSource};
 pub use camera::CameraComponent;
 pub use transform::TransformComponent;
 pub use material::{Material,AlphaMode};

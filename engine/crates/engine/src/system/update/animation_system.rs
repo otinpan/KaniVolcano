@@ -3,7 +3,7 @@ use cgmath::Quaternion;
 use kani_volcano_animation::{AnimationValues, SampledValue, sample_track, sample_weights};
 
 use super::{UpdateContext, UpdateSystem};
-use crate::{AnimationPlayerComponent, EntityId, GltfModelRootComponent,
+use crate::{AnimationPlayerComponent, AnimationSource, EntityId, GltfModelRootComponent,
     NodeTransformComponent, MorphComponent, GltfModelAssetId, Resources, TimeApi, World};
 
 /// Updates local node poses. Run before TransformSystem.
@@ -12,7 +12,7 @@ pub struct AnimationSystem {
     // Reuse capacity between frames; never clone model data or node mappings.
     updates: Vec<(EntityId, SampledValue)>,
     // Resolve immutable tracks after releasing the player/root query borrow.
-    morph_updates: Vec<(EntityId, GltfModelAssetId, usize, usize, f32)>,
+    morph_updates: Vec<(EntityId, GltfModelAssetId, AnimationSource, usize, f32)>,
 }
 
 
@@ -29,10 +29,7 @@ impl AnimationSystem {
         self.morph_updates.clear();
         ensure!(delta.is_finite() && delta >= 0.0, "Invalid animation delta time");
         for (_, player, root) in world.query2_mut::<AnimationPlayerComponent, GltfModelRootComponent>() {
-            let model = resources.gltf_model_asset(root.model_id)
-                .context("Animation model asset not found")?;
-            let animation = model.source.animations.get(player.playback.animation_index)
-                .context("Animation index out of range")?;
+            let animation = resources.resolve_animation(root.model_id, player.source())?;
             let duration = animation.duration;
             ensure!(duration.is_finite() && duration >= 0.0, "Invalid animation duration");
             ensure!(player.playback.time.is_finite() && player.playback.speed.is_finite(), "Invalid animation playback state");
@@ -60,7 +57,7 @@ impl AnimationSystem {
                 // Nodes outside the instantiated scene have no entity.
                 if let Some(entity) = *node {
                     if matches!(track.values, AnimationValues::Weights { .. }) {
-                        self.morph_updates.push((entity, root.model_id, player.playback.animation_index, track_index, time));
+                        self.morph_updates.push((entity, root.model_id, player.source(), track_index, time));
                     } else {
                         self.updates.push((entity, sample_track(track, time)?));
                     }
@@ -69,12 +66,11 @@ impl AnimationSystem {
             player.playback.time = time;
             player.playback.playing = playing;
         }
-        for &(entity, model_id, animation_index, track_index, time) in &self.morph_updates {
+        for &(entity, model_id, source, track_index, time) in &self.morph_updates {
             if !world.contains(entity) { continue; }
             let morph = world.get_component_mut::<MorphComponent>(entity)
                 .context("Animation target has no MorphComponent")?;
-            let model = resources.gltf_model_asset(model_id).context("Animation model asset not found")?;
-            let track = &model.source.animations[animation_index].tracks[track_index];
+            let track = &resources.resolve_animation(model_id, source)?.tracks[track_index];
             sample_weights(track, time, &mut morph.weights)?;
         }
         for &(entity, value) in &self.updates {
@@ -135,6 +131,27 @@ mod tests {
     }
 
     #[test]
+    fn registered_source_samples_its_own_pose_and_morph_tracks() {
+        let (mut world, mut resources, root, node) = setup();
+        let id = resources.register_animation("attack", ModelAnimation {
+            tracks: vec![
+                AnimationTrack { node: 0, time: vec![0.0, 1.0],
+                    values: AnimationValues::Translation(vec![[0.0; 3], [8.0, 0.0, 0.0]]),
+                    ..Default::default() },
+                AnimationTrack { node: 0, time: vec![0.0],
+                    values: AnimationValues::Weights { target_count: 2, values: vec![0.8, 0.2] },
+                    ..Default::default() },
+            ],
+            ..Default::default()
+        }).unwrap();
+        world.get_component_mut::<AnimationPlayerComponent>(root).unwrap().playback.source =
+            AnimationSource::Registered(id);
+        AnimationSystem::default().update_world(&mut world, &resources, 0.5).unwrap();
+        assert_eq!(world.get_component::<NodeTransformComponent>(node).unwrap().translation.x, 4.0);
+        assert_eq!(world.get_component::<MorphComponent>(node).unwrap().weights, [0.8, 0.2]);
+    }
+
+    #[test]
     fn samples_trs_and_loops_at_clip_duration() {
         let (mut world, resources, root, node) = setup();
         let mut system = AnimationSystem::default();
@@ -182,7 +199,7 @@ mod tests {
         let mut system = AnimationSystem::default();
         system.update_world(&mut world, &resources, 0.5).unwrap();
         assert_eq!(world.get_component::<AnimationPlayerComponent>(orphan).unwrap().playback.time, 0.0);
-        world.get_component_mut::<AnimationPlayerComponent>(root).unwrap().playback.animation_index = 99;
+        world.get_component_mut::<AnimationPlayerComponent>(root).unwrap().playback.source = AnimationSource::Model(99);
         assert!(system.update_world(&mut world, &resources, 0.5).is_err());
     }
 }

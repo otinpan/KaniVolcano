@@ -26,7 +26,7 @@ pub use component::{
     CameraComponent, Component, Material, MeshRendererComponent, NameComponent, PendingPrimitiveMeshComponent,
     RotatorComponent, SceneId, SceneOwnedComponent, TagsComponent, VisibilityComponent, TextComponent, TextPipeline, AudioSourceComponent,
     DrawOrderComponent, AlphaMode, ParentComponent, GltfModelRootComponent, NodeTransformComponent,
-    GlobalTransformComponent, TransformComponent, AnimationPlayerComponent, SkinningComponent, MorphComponent,
+    GlobalTransformComponent, TransformComponent, AnimationPlayerComponent, AnimationSource, SkinningComponent, MorphComponent,
 };
 pub use ecs::{ComponentPool, EntityId, Registry};
 pub use input::Input;
@@ -61,7 +61,7 @@ pub use world::World;
 
 pub mod prelude {
     pub use crate::SkinningSystem;
-    pub use crate::{AnimationApi, AnimationSystem, AnimationPlayerComponent, SkinningComponent};
+    pub use crate::{AnimationApi, AnimationSystem, AnimationPlayerComponent, AnimationSource, SkinningComponent};
     pub use crate::{GlobalTransformComponent, TransformSystem, NodeTransformComponent, TransformComponent};
     pub use crate::{
         App, AssetApi, AssetLoadApi, AudioApi, JobApi, CameraComponent, CameraSystem, Command, CommandContext, Component, EngineConfig,
