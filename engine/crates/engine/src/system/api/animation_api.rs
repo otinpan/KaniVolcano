@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use kani_volcano_animation::GltfModel;
-use crate::{AnimationPlayerComponent, AnimationSource, AssetApi, EntityApi, EntityId, GltfModelRootComponent};
+use crate::{AnimationValues, MorphComponent, NodeTransformComponent};
+use crate::{AnimationAssetId, AnimationPlayerComponent, AnimationSource, AssetApi, EntityApi, EntityId, GltfModelRootComponent};
 
 pub trait AnimationApi: EntityApi + AssetApi {
     /// Returns the number of animations in the entity's model.
@@ -18,17 +19,12 @@ pub trait AnimationApi: EntityApi + AssetApi {
     fn play_animation(&mut self, entity: EntityId, animation_index: usize) -> Result<()> {
         ensure!(model(self, entity)?.animations.get(animation_index).is_some(),
             "Animation index out of range: {animation_index}");
-        if let Some(player) = self.get_component_mut::<AnimationPlayerComponent>(entity) {
-            player.playback.source = AnimationSource::Model(animation_index);
-            player.playback.time = 0.0;
-            player.playback.playing = true;
-        } else {
-            let mut player = AnimationPlayerComponent::default();
-            player.playback.source = AnimationSource::Model(animation_index);
-            player.playback.playing = true;
-            self.add_component(entity, player)?;
-        }
-        Ok(())
+        start_animation(self, entity, AnimationSource::Model(animation_index))
+    }
+
+    /// Plays a registered clip on the instantiated nodes of a glTF root.
+    fn play_registered_animation(&mut self, entity: EntityId, id: AnimationAssetId) -> Result<()> {
+        start_animation(self, entity, AnimationSource::Registered(id))
     }
 
     /// Uses the first matching glTF animation name.
@@ -71,6 +67,33 @@ pub trait AnimationApi: EntityApi + AssetApi {
     }
 }
 
+pub(super) fn validate_targets(api: &(impl EntityApi + ?Sized), entity: EntityId, source: AnimationSource) -> Result<()> {
+    let root = api.get_component::<GltfModelRootComponent>(entity)
+        .ok_or_else(|| anyhow::anyhow!("Entity has no GltfModelRootComponent"))?;
+    let clip = api.resources().resolve_animation(root.model_id, source)?;
+    for track in &clip.tracks {
+        let node = root.nodes.get(track.node).copied().flatten()
+            .ok_or_else(|| anyhow::anyhow!("Animation node {} is not instantiated", track.node))?;
+        if let AnimationValues::Weights { target_count, .. } = &track.values {
+            let count = api.get_component::<MorphComponent>(node).map(|m| m.weights.len());
+            ensure!(count == Some(*target_count), "Morph target mismatch on node {}", track.node);
+        } else {
+            ensure!(api.has_component::<NodeTransformComponent>(node),
+                "Missing node transform on node {}", track.node);
+        }
+    }
+    Ok(())
+}
+
+fn start_animation(api: &mut (impl EntityApi + ?Sized), entity: EntityId, source: AnimationSource) -> Result<()> {
+    // Only copy playback state. add_component validates and transfers asset ownership.
+    let mut player = api.get_component::<AnimationPlayerComponent>(entity).cloned().unwrap_or_default();
+    player.playback.source = source;
+    player.playback.time = 0.0;
+    player.playback.playing = true;
+    api.add_component(entity, player)
+}
+
 fn model<A: AnimationApi + ?Sized>(api: &A, entity: EntityId) -> Result<&GltfModel> {
     let root = api.get_component::<GltfModelRootComponent>(entity)
         .context("Entity has no GltfModelRootComponent")?;
@@ -88,7 +111,7 @@ fn current_animation<A: AnimationApi + ?Sized>(api: &A, entity: EntityId) -> Res
 
 fn player_mut<A: AnimationApi + ?Sized>(api: &mut A, entity: EntityId) -> Result<&mut AnimationPlayerComponent> {
     current_animation(api, entity)?;
-    api.get_component_mut::<AnimationPlayerComponent>(entity)
+    api.world_mut().get_component_mut::<AnimationPlayerComponent>(entity)
         .context("Entity has no AnimationPlayerComponent")
 }
 
@@ -101,6 +124,58 @@ mod tests {
     use super::*;
     use crate::{Input, Resources, SceneContext, SceneId, Scheduler, Time, World};
     use kani_volcano_animation::ModelAnimation;
+
+    #[test]
+    fn registered_playback_transfers_ownership_only_after_validation() {
+        let mut world = World::default();
+        let mut resources = Resources::default();
+        let mut scheduler = Scheduler::default();
+        let input = Input::default();
+        let time = Time::default();
+        let model = resources.insert_gltf_model_asset(GltfModel {
+            animations: vec![ModelAnimation::default()], ..Default::default()
+        }, vec![], vec![], vec![], false).unwrap();
+        let mut ctx = SceneContext::new(SceneId(1), &mut world, &input, &time,
+            &mut resources, &mut scheduler);
+        let root = ctx.spawn();
+        let node = ctx.spawn();
+        ctx.add_component(node, NodeTransformComponent::default()).unwrap();
+        ctx.add_component(root, GltfModelRootComponent::new(model, vec![Some(node)])).unwrap();
+        let clip = |values| ModelAnimation {
+            tracks: vec![crate::AnimationTrack { time: vec![1.0], values, ..Default::default() }],
+            ..Default::default()
+        };
+        let attack = ctx.register_animation("attack", clip(AnimationValues::Translation(vec![[0.0; 3]]))).unwrap();
+        let morph = ctx.register_animation("morph", clip(AnimationValues::Weights {
+            target_count: 2, values: vec![0.5, 0.5],
+        })).unwrap();
+        assert!(ctx.play_registered_animation(node, attack).is_err());
+        ctx.play_registered_animation(root, attack).unwrap();
+        ctx.set_animation_looping(root, false).unwrap();
+        ctx.play_registered_animation(root, attack).unwrap();
+        ctx.pause_animation(root).unwrap();
+        ctx.set_animation_time(root, 0.5).unwrap();
+        assert!(ctx.unload_animation(attack).is_err());
+        ctx.add_component(node, MorphComponent { weights: vec![0.0] }).unwrap();
+        assert!(ctx.play_registered_animation(root, morph).is_err());
+        let player = ctx.get_component::<AnimationPlayerComponent>(root).unwrap();
+        assert_eq!(player.source(), AnimationSource::Registered(attack));
+        assert_eq!(player.time(), 0.5);
+        assert!(!player.is_playing());
+        ctx.add_component(node, MorphComponent { weights: vec![0.0; 2] }).unwrap();
+        ctx.play_registered_animation(root, morph).unwrap();
+        ctx.unload_animation(attack).unwrap();
+        let player = ctx.get_component::<AnimationPlayerComponent>(root).unwrap();
+        assert!(!player.is_looping() && player.is_playing());
+        assert_eq!(player.time(), 0.0);
+        ctx.play_animation(root, 0).unwrap();
+        assert_eq!(AssetApi::resources(&ctx).animation_asset(morph).unwrap().ref_count, 0);
+        ctx.play_registered_animation(root, morph).unwrap();
+        assert!(ctx.remove_component::<AnimationPlayerComponent>(root));
+        ctx.play_registered_animation(root, morph).unwrap();
+        assert!(ctx.despawn(root));
+        ctx.unload_animation(morph).unwrap();
+    }
 
     #[test]
     fn playback_controls_validate_and_preserve_state_on_errors() {

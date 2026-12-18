@@ -1,4 +1,5 @@
 use crate::{
+    AnimationPlayerComponent, AnimationSource,
     Component, ComponentPool, EntityId, MeshRendererComponent, RenderCommandQueue, Resources, World,
     MeshAssetId, GltfModelRootComponent, ParentComponent, PendingPrimitiveMeshComponent,
 };
@@ -8,6 +9,7 @@ use std::any::{Any, TypeId};
 fn owns_assets<T: Component>() -> bool {
     let type_id = TypeId::of::<T>();
     type_id == TypeId::of::<MeshRendererComponent>()
+        || type_id == TypeId::of::<AnimationPlayerComponent>()
         || type_id == TypeId::of::<PendingPrimitiveMeshComponent>()
         || type_id == TypeId::of::<GltfModelRootComponent>()
 }
@@ -48,6 +50,7 @@ pub trait EntityApi {
         }
         // Descendants release their mesh references before the model's ownership reference.
         for current in order.into_iter().rev() {
+            self.remove_component::<AnimationPlayerComponent>(current);
             self.remove_component::<MeshRendererComponent>(current);
             self.remove_component::<PendingPrimitiveMeshComponent>(current);
             self.remove_component::<GltfModelRootComponent>(current);
@@ -80,7 +83,14 @@ pub trait EntityApi {
     /// Validation failure leaves the existing component unchanged.
     fn add_component<T: Component>(&mut self, entity: EntityId, component: T) -> anyhow::Result<()> {
         anyhow::ensure!(self.world().contains(entity), "Entity not found: {entity:?}");
-        self.resources_mut().retain_component_assets(&component)?;
+        if let Some(player) = (&component as &dyn Any).downcast_ref::<AnimationPlayerComponent>() {
+            if let AnimationSource::Registered(id) = player.source() {
+                super::animation_api::validate_targets(self, entity, player.source())?;
+                self.resources_mut().retain_animation(id)?;
+            }
+        } else {
+            self.resources_mut().retain_component_assets(&component)?;
+        }
         self.remove_component::<T>(entity);
         self.world_mut().add_component(entity, component);
         Ok(())
@@ -93,6 +103,11 @@ pub trait EntityApi {
             return false;
         };
         let component = &component as &dyn Any;
+        if let Some(player) = component.downcast_ref::<AnimationPlayerComponent>() {
+            if let AnimationSource::Registered(id) = player.source() {
+                self.resources_mut().release_animation(id);
+            }
+        }
         let material = if let Some(renderer) = component.downcast_ref::<MeshRendererComponent>() {
             if let Some(id) = renderer.asset_id {
                 if let Some(mesh) = self.resources_mut().release_mesh(id) {
