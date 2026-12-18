@@ -1,9 +1,61 @@
 use anyhow::{Context, Result, ensure};
-use kani_volcano_animation::GltfModel;
-use crate::{AnimationValues, MorphComponent, NodeTransformComponent};
+use kani_volcano_animation::{GltfModel, ModelNode};
+use crate::{AnimationValues, GltfModelAssetId, MorphComponent, NodeTransformComponent};
 use crate::{AnimationAssetId, AnimationPlayerComponent, AnimationSource, AssetApi, EntityApi, EntityId, GltfModelRootComponent};
 
 pub trait AnimationApi: EntityApi + AssetApi {
+    /// Includes nodes outside the instantiated scene.
+    fn model_node_count(&self, model_id: GltfModelAssetId) -> Result<usize> {
+        Ok(model_by_id(self, model_id)?.nodes.len())
+    }
+
+    /// Unnamed nodes return None.
+    fn model_node_name(&self, model_id: GltfModelAssetId, index: usize) -> Result<Option<&str>> {
+        Ok(model_node(self, model_id, index)?.name.as_deref())
+    }
+
+    /// Returns the first exact match in glTF node order.
+    fn model_node_index(&self, model_id: GltfModelAssetId, name: &str) -> Result<usize> {
+        model_by_id(self, model_id)?.nodes.iter()
+            .position(|node| node.name.as_deref() == Some(name))
+            .with_context(|| format!("Model node not found: {name}"))
+    }
+
+    /// Initial local pose, independent of the current animation.
+    fn model_node_transform(&self, model_id: GltfModelAssetId, index: usize) -> Result<NodeTransformComponent> {
+        super::object_api::convert_node_transform(&model_node(self, model_id, index)?.transform)
+    }
+
+    /// Direct child node indices in glTF order.
+    fn model_node_children(&self, model_id: GltfModelAssetId, index: usize) -> Result<&[usize]> {
+        Ok(&model_node(self, model_id, index)?.children)
+    }
+
+    /// Returns zero for nodes without a mesh or morph targets.
+    fn model_node_morph_target_count(&self, model_id: GltfModelAssetId, index: usize) -> Result<usize> {
+        Ok(node_morph(model_by_id(self, model_id)?, index)?.0)
+    }
+
+    /// Borrows initial node weights, falling back to mesh weights.
+    /// None means no explicit weights; each target starts at zero.
+    fn model_node_weights(&self, model_id: GltfModelAssetId, index: usize) -> Result<Option<&[f32]>> {
+        Ok(node_morph(model_by_id(self, model_id)?, index)?.1)
+    }
+
+    /// Returns None for nodes outside this instance's scene or already despawned.
+    fn model_node_entity(&self, entity: EntityId, index: usize) -> Result<Option<EntityId>> {
+        let root = self.get_component::<GltfModelRootComponent>(entity)
+            .context("Entity has no GltfModelRootComponent")?;
+        let node = root.nodes.get(index).context("Model node index out of range")?;
+        Ok(node.filter(|id| self.is_entity_registered(*id)))
+    }
+
+    /// Maps joint indices to model node indices in skin order.
+    fn model_skin_joints(&self, model_id: GltfModelAssetId, skin_index: usize) -> Result<&[usize]> {
+        Ok(&model_by_id(self, model_id)?.skins.get(skin_index)
+            .context("Model skin index out of range")?.joints)
+    }
+
     /// Returns the number of animations in the entity's model.
     fn animation_count(&self, entity: EntityId) -> Result<usize> {
         Ok(model(self, entity)?.animations.len())
@@ -97,8 +149,31 @@ fn start_animation(api: &mut (impl EntityApi + ?Sized), entity: EntityId, source
 fn model<A: AnimationApi + ?Sized>(api: &A, entity: EntityId) -> Result<&GltfModel> {
     let root = api.get_component::<GltfModelRootComponent>(entity)
         .context("Entity has no GltfModelRootComponent")?;
-    Ok(&AssetApi::resources(api).gltf_model_asset(root.model_id)
+    model_by_id(api, root.model_id)
+}
+
+fn model_by_id(api: &(impl AssetApi + ?Sized), id: GltfModelAssetId) -> Result<&GltfModel> {
+    Ok(&api.resources().gltf_model_asset(id)
         .context("Animation model asset not found")?.source)
+}
+
+fn node_morph(model: &GltfModel, index: usize) -> Result<(usize, Option<&[f32]>)> {
+    let node = model.nodes.get(index).context("Model node index out of range")?;
+    let Some(mesh_index) = node.mesh else { return Ok((0, None)) };
+    let mesh = model.meshes.get(mesh_index).context("Invalid glTF mesh index")?;
+    let count = mesh.primitives.first().map_or(0, |p| p.targets.len());
+    if count == 0 {
+        return Ok((0, None));
+    }
+    let weights = node.weights.as_deref().or(mesh.weights.as_deref());
+    if let Some(weights) = weights {
+        ensure!(weights.len() == count, "Morph weight count must match target count");
+    }
+    Ok((count, weights))
+}
+
+fn model_node(api: &(impl AssetApi + ?Sized), id: GltfModelAssetId, index: usize) -> Result<&ModelNode> {
+    model_by_id(api, id)?.nodes.get(index).context("Model node index out of range")
 }
 
 fn current_animation<A: AnimationApi + ?Sized>(api: &A, entity: EntityId) -> Result<&crate::ModelAnimation> {
@@ -124,6 +199,88 @@ mod tests {
     use super::*;
     use crate::{Input, Resources, SceneContext, SceneId, Scheduler, Time, World};
     use kani_volcano_animation::ModelAnimation;
+
+    #[test]
+    fn morph_queries_use_node_then_mesh_then_implicit_zero_weights() {
+        use kani_volcano_animation::{ModelMesh, ModelPrimitive};
+        let mut resources = Resources::default();
+        let mesh = |weights| ModelMesh {
+            weights,
+            primitives: vec![ModelPrimitive {
+                targets: vec![Default::default(), Default::default()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let id = resources.insert_gltf_model_asset(GltfModel {
+            nodes: vec![
+                ModelNode { mesh: Some(0), weights: Some(vec![1.0, 0.0]), ..Default::default() },
+                ModelNode { mesh: Some(0), ..Default::default() },
+                ModelNode { mesh: Some(1), ..Default::default() },
+                ModelNode::default(),
+            ],
+            meshes: vec![mesh(Some(vec![0.0, 1.0])), mesh(None)],
+            ..Default::default()
+        }, vec![], vec![], vec![], false).unwrap();
+        let mut world = World::default();
+        let mut scheduler = Scheduler::default();
+        let input = Input::default();
+        let time = Time::default();
+        let ctx = SceneContext::new(SceneId(1), &mut world, &input, &time, &mut resources, &mut scheduler);
+        assert_eq!(ctx.model_node_weights(id, 0).unwrap().unwrap(), &[1.0, 0.0]);
+        assert_eq!(ctx.model_node_weights(id, 1).unwrap().unwrap(), &[0.0, 1.0]);
+        assert_eq!(ctx.model_node_morph_target_count(id, 2).unwrap(), 2);
+        assert_eq!(ctx.model_node_weights(id, 2).unwrap(), None);
+        assert_eq!(ctx.model_node_morph_target_count(id, 3).unwrap(), 0);
+        assert_eq!(ctx.model_node_weights(id, 3).unwrap(), None);
+        assert!(ctx.model_node_weights(id, 4).is_err());
+    }
+
+    #[test]
+    fn node_queries_distinguish_model_data_from_live_entities() {
+        use kani_volcano_animation::{ModelSkin, NodeTransform};
+        let mut world = World::default();
+        let mut resources = Resources::default();
+        let mut scheduler = Scheduler::default();
+        let input = Input::default();
+        let time = Time::default();
+        let id = resources.insert_gltf_model_asset(GltfModel {
+            nodes: vec![
+                ModelNode { children: vec![1], ..Default::default() },
+                ModelNode {
+                    name: Some("Arm".into()),
+                    transform: NodeTransform::Trs {
+                        translation: [2.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.0; 3],
+                    },
+                    ..Default::default()
+                },
+                ModelNode { name: Some("Arm".into()), ..Default::default() },
+            ],
+            skins: vec![ModelSkin { joints: vec![1, 0], ..Default::default() }],
+            ..Default::default()
+        }, vec![], vec![], vec![], false).unwrap();
+        let mut ctx = SceneContext::new(SceneId(1), &mut world, &input, &time, &mut resources, &mut scheduler);
+        assert_eq!(ctx.model_node_count(id).unwrap(), 3);
+        assert_eq!(ctx.model_node_name(id, 0).unwrap(), None);
+        assert_eq!(ctx.model_node_name(id, 1).unwrap(), Some("Arm"));
+        assert_eq!(ctx.model_node_index(id, "Arm").unwrap(), 1);
+        assert!(ctx.model_node_index(id, "missing").is_err());
+        assert_eq!(ctx.model_node_children(id, 0).unwrap(), &[1]);
+        assert_eq!(ctx.model_skin_joints(id, 0).unwrap(), &[1, 0]);
+        assert!(ctx.model_skin_joints(id, 1).is_err());
+        assert!(ctx.model_node_transform(id, 3).is_err());
+        let root = ctx.spawn();
+        let arm = ctx.spawn();
+        ctx.add_component(arm, NodeTransformComponent::default()).unwrap();
+        ctx.add_component(root, GltfModelRootComponent::new(id, vec![None, Some(arm), None])).unwrap();
+        assert_eq!(ctx.model_node_transform(id, 1).unwrap().translation.x, 2.0);
+        assert_eq!(ctx.model_node_entity(root, 1).unwrap(), Some(arm));
+        assert_eq!(ctx.model_node_entity(root, 2).unwrap(), None);
+        assert!(ctx.model_node_entity(root, 3).is_err());
+        assert!(ctx.model_node_entity(arm, 1).is_err());
+        ctx.despawn(arm);
+        assert_eq!(ctx.model_node_entity(root, 1).unwrap(), None);
+    }
 
     #[test]
     fn registered_playback_transfers_ownership_only_after_validation() {

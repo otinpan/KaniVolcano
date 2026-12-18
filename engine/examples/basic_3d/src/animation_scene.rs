@@ -160,7 +160,7 @@ impl AnimationScene{
             KeyCode::Digit0,
             InputTrigger::Pressed,
             ChangeSceneCommand{
-                next_scene: "Basic3dScene".to_string(),
+                next_scene: "EditAnimationScene".to_string(),
             },
         );
 

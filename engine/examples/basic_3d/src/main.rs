@@ -12,7 +12,7 @@ use kani_volcano_engine::prelude::*;
 use kani_volcano_engine::{App, EngineConfig, run};
 use basic_3d::{
     Basic3dScene, AnimationScene, BasicFieldScene,AudioScene,
-    ParallelCalculatorScene,MaterialScene
+    ParallelCalculatorScene,MaterialScene, EditAnimationScene,
 };
 fn main() -> Result<()> {
     pretty_env_logger::init();
@@ -32,8 +32,9 @@ fn main() -> Result<()> {
             app.add_scene(ParallelCalculatorScene::default())?;
             app.add_scene(MaterialScene::default())?;
             app.add_scene(AnimationScene::default())?;
+            app.add_scene(EditAnimationScene::default())?;
 
-            app.set_current_scene("AnimationScene")?;
+            app.set_current_scene("EditAnimationScene")?;
             Ok(())
         },
     )
@@ -102,7 +103,7 @@ unsafe fn load_models(app: &mut App) -> Result<()> {
     app.load_gltf_model(
         "skeletal_model",
         "assets/models/cesium_man.glb",
-        true,
+        false, // Shared by AnimationScene and EditAnimationScene.
     )?;
 
     app.load_gltf_model(
@@ -121,6 +122,12 @@ unsafe fn load_models(app: &mut App) -> Result<()> {
         "morph_cube",
         "assets/models/morph_cube.glb",
         true,
+    )?;
+    // AnimationScene unloads and reloads its own sphere during the asset demo.
+    app.load_gltf_model(
+        "kick_sphere",
+        "assets/models/morph_sphere.glb",
+        false,
     )?;
     app.load_gltf_model(
         "morph_sphere",
