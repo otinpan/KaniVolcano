@@ -203,3 +203,10 @@ Fixed job system crashes in optimized builds caused by reusing a previous worker
 ## v0.8.3
 * Added glTF/GLB morph target animation support with STEP, LINEAR, and CUBICSPLINE interpolation.
 * Supported position, normal and tangent morph details, including use with skeletal animation.
+
+## v0.8.4
+* Added `register_animation()` and `play_registered_animation()` to create and play custom node, skeletal, and morph animations at runtime.
+* Added queries for model nodes, initial poses, skin joints, morph target counts, and initial weights.
+* Registered clips survive model unloading. Use `unload_animation()` after all players release the clip. Paused and finished players still hold references.
+* **Breaking change:** Replaced `AnimationPlayerComponent::animation_index()` with `source()`, which returns `AnimationSource::Model(index)` or `AnimationSource::Registered(id)`. Use the Animation API to change playback, as direct mutable access through the Entity API is now restricted.
+* Added `EditAnimationScene` to `basic_3d` and custom animation tutorials in English and Japanese.
