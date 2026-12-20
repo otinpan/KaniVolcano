@@ -4,9 +4,21 @@ use cgmath::{vec3, vec4, Deg, Quaternion, Rotation3};
 use kani_volcano_engine::prelude::*;
 use winit::keyboard::KeyCode;
 
+// Space -> play created demo
+// 1 -> play model animation
+// 2 -> spawn another model
+// 3 -> play demo x0.25
+// 4 -> play sphere model animation
+// p -> stop and resume
+// h -> stop at collision
+// b -> play reverse
+// r -> load async
+// u -> try unloading animation
 #[derive(Default)]
 pub struct EditAnimationScene {
-    clips: Option<[AnimationAssetId; 2]>,
+    demo: Option<Demo>,
+    second: Option<EntityId>,
+    loading: bool,
 }
 
 impl Scene for EditAnimationScene {
@@ -68,10 +80,14 @@ impl Scene for EditAnimationScene {
         let impact = create_impact(context)?;
         let kick = context.register_animation("cesium_kick", kick)?;
         let impact = context.register_animation("sphere_impact", impact)?;
-        self.clips = Some([kick, impact]);
-        let demo = PlayDemo([(fighter, kick), (sphere, impact)]);
-        demo.play(context)?;
-        context.bind_input_command(KeyCode::Space, InputTrigger::Pressed, demo);
+        let demo = Demo {
+            fighter,
+            sphere,
+            kick,
+            impact,
+        };
+        demo.play(context, 1.0, 0.0)?;
+        self.demo = Some(demo);
         context.bind_input_command(
             KeyCode::Digit0,
             InputTrigger::Pressed,
@@ -79,19 +95,126 @@ impl Scene for EditAnimationScene {
                 next_scene: "Basic3dScene".to_string(),
             },
         );
-        println!("Space: replay flying kick; 0: basic scene");
+        println!(
+            "Space: kick | 1: built-in walk | 2: toggle second fighter | R: reload second fighter"
+        );
+        println!("P: pause/resume | H: freeze at hit | 3: slow | 4: built-in morph | B: reverse | U: try unload | 0: exit");
         Ok(())
     }
 
-    fn update(&mut self, _context: &mut UpdateContext<'_>) -> Result<()> {
+    fn update(&mut self, ctx: &mut UpdateContext<'_>) -> Result<()> {
+        let Some(demo) = &self.demo else {
+            return Ok(());
+        };
+        // Reuse the same clip ID after the separate test model finishes loading.
+        if self.loading && ctx.gltf_model_asset_id(TEST_MODEL).is_ok() {
+            self.loading = false;
+            self.second = Some(demo.spawn_second(ctx, TEST_MODEL)?);
+            println!(
+                "Loaded {:?} with existing clip {:?}",
+                ctx.gltf_model_asset_id(TEST_MODEL)?,
+                demo.kick
+            );
+        } else if ctx.key_pressed(KeyCode::KeyR) && !self.loading {
+            if let Some(entity) = self.second.take() {
+                ctx.despawn(entity);
+            }
+            // An earlier request may have completed while another scene was active.
+            if ctx.gltf_model_asset_id(TEST_MODEL).is_err() {
+                ctx.request_load_gltf_model(TEST_MODEL, "assets/models/cesium_man.glb", true);
+            }
+            self.loading = true;
+            println!("Loading second fighter...");
+            return Ok(());
+        } else if ctx.key_pressed(KeyCode::Digit2) && !self.loading {
+            if let Some(entity) = self.second.take() {
+                ctx.despawn(entity);
+            } else {
+                self.second = Some(demo.spawn_second(ctx, "skeletal_model")?);
+            }
+        } else if ctx.key_pressed(KeyCode::Digit1) {
+            ctx.play_animation(demo.fighter, 0)?;
+            ctx.set_animation_speed(demo.fighter, 1.0)?;
+            ctx.set_animation_looping(demo.fighter, true)?;
+            ctx.pause_animation(demo.sphere)?;
+            ctx.set_animation_time(demo.sphere, 0.0)?;
+        } else if ctx.key_pressed(KeyCode::Space) {
+            demo.play(ctx, 1.0, 0.0)?;
+        } else if ctx.key_pressed(KeyCode::Digit3) {
+            demo.play(ctx, 0.25, 0.0)?;
+        } else if ctx.key_pressed(KeyCode::Digit4) {
+            // The built-in clip only keys weights. Compare H -> 4 with Space -> 4.
+            ctx.play_animation(demo.sphere, 0)?;
+            ctx.set_animation_speed(demo.sphere, 1.0)?;
+            ctx.set_animation_looping(demo.sphere, true)?;
+        } else if ctx.key_pressed(KeyCode::KeyB) {
+            demo.play(ctx, -1.0, END)?;
+        } else if ctx.key_pressed(KeyCode::KeyH) {
+            demo.play(ctx, 1.0, 0.66)?;
+            ctx.pause_animation(demo.fighter)?;
+            ctx.pause_animation(demo.sphere)?;
+        } else if ctx.key_pressed(KeyCode::KeyP) {
+            let Some(player) = ctx.get_component::<AnimationPlayerComponent>(demo.fighter) else {
+                return Ok(());
+            };
+            let playing = player.is_playing();
+            let registered = player.source() == AnimationSource::Registered(demo.kick);
+            for entity in [demo.fighter, demo.sphere] {
+                if entity == demo.sphere && !registered {
+                    continue;
+                }
+                if playing {
+                    ctx.pause_animation(entity)?;
+                } else {
+                    ctx.resume_animation(entity)?;
+                }
+            }
+        } else if ctx.key_pressed(KeyCode::KeyU) {
+            if ctx
+                .get_component::<AnimationPlayerComponent>(demo.sphere)
+                .is_some_and(|p| p.source() == AnimationSource::Registered(demo.impact))
+            {
+                match ctx.unload_animation(demo.impact) {
+                    Err(error) => println!("Unload blocked as expected: {error}"),
+                    Ok(()) => anyhow::bail!("In-use clip was unexpectedly unloaded"),
+                }
+            } else {
+                println!("Press Space to select the registered impact clip first");
+            }
+        } else {
+            return Ok(());
+        }
+        for (id, clip) in ctx.animation_assets() {
+            if id == demo.kick || id == demo.impact {
+                println!("{id:?} refs={}", clip.ref_count);
+            }
+        }
+        for entity in [Some(demo.fighter), Some(demo.sphere), self.second]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(p) = ctx.get_component::<AnimationPlayerComponent>(entity) {
+                println!(
+                    "{entity:?} {:?} t={:.2} speed={} playing={}",
+                    p.source(),
+                    p.time(),
+                    p.speed(),
+                    p.is_playing()
+                );
+            }
+        }
         Ok(())
     }
 
     fn on_exit(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
-        if let Some(clips) = self.clips.take() {
-            for clip in clips {
-                context.unload_animation(clip)?;
-            }
+        if let Some(entity) = self.second.take() {
+            context.despawn(entity);
+        }
+        self.loading = false;
+        if let Some(demo) = self.demo.take() {
+            context.unload_animation(demo.kick)?;
+            context.unload_animation(demo.impact)?;
+            println!("Both clips unloaded after despawn");
         }
         Ok(())
     }
@@ -221,7 +344,9 @@ fn create_impact(context: &SceneContext<'_>) -> Result<ModelAnimation> {
             AnimationTrack {
                 node,
                 time: vec![HIT, 0.66, RELEASE, 0.84, 1.46, 1.52, 1.72],
-                values: AnimationValues::Scale(vec![round, squash, squash, round, round, squash, round]),
+                values: AnimationValues::Scale(vec![
+                    round, squash, squash, round, round, squash, round,
+                ]),
                 ..Default::default()
             },
             AnimationTrack {
@@ -250,24 +375,39 @@ fn create_impact(context: &SceneContext<'_>) -> Result<ModelAnimation> {
     })
 }
 
-struct PlayDemo([(EntityId, AnimationAssetId); 2]);
+const TEST_MODEL: &str = "kick_reload_test";
 
-impl PlayDemo {
-    fn play(&self, context: &mut impl AnimationApi) -> Result<()> {
-        for (entity, clip) in self.0 {
-            context.play_registered_animation(entity, clip)?;
-            context.set_animation_looping(entity, false)?;
+struct Demo {
+    fighter: EntityId,
+    sphere: EntityId,
+    kick: AnimationAssetId,
+    impact: AnimationAssetId,
+}
+
+impl Demo {
+    fn play(&self, ctx: &mut impl AnimationApi, speed: f32, time: f32) -> Result<()> {
+        for (entity, clip) in [(self.fighter, self.kick), (self.sphere, self.impact)] {
+            ctx.play_registered_animation(entity, clip)?;
+            ctx.set_animation_looping(entity, false)?;
+            ctx.set_animation_speed(entity, speed)?;
+            ctx.set_animation_time(entity, time)?;
         }
         Ok(())
     }
-}
 
-impl Command for PlayDemo {
-    fn id(&self) -> String {
-        "play_kick_demo".into()
-    }
-
-    fn execute(&self, context: &mut CommandContext<'_>) -> Result<()> {
-        self.play(context)
+    fn spawn_second(&self, ctx: &mut UpdateContext<'_>, model: &str) -> Result<EntityId> {
+        let entity = ctx.spawn_gltf_model(
+            model,
+            Transform {
+                position: vec3(0.0, -1.48, 0.0),
+                rotation: vec3(90.0, 165.0, 0.0),
+                scale: vec3(0.62, 0.62, 0.62),
+            },
+            None,
+        )?;
+        ctx.play_registered_animation(entity, self.kick)?;
+        ctx.set_animation_time(entity, HIT)?;
+        ctx.set_animation_speed(entity, 0.5)?;
+        Ok(entity)
     }
 }

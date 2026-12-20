@@ -52,12 +52,31 @@ context.play_animation(entity, 0)?;
 - `AnimationSystem`が各インスタンスのweightsを更新します。Morph専用Systemの登録は不要です。
 - 法線・接線のtarget差分がない場合、その差分は0として扱います。変形に合わせた差分の自動生成は行いません。
 
+## モデル情報の取得
+
+`model`は`gltf_model_asset_id()`で取得したモデル資産のID、`entity`は生成したインスタンスのroot Entityです。各APIは`Result`を返します。
+
+| API | 取得内容 |
+|---|---|
+| `model_node_count(model)` | モデル全体のnode数 |
+| `model_node_name(model, index)` | node名。未設定なら`None` |
+| `model_node_index(model, name)` | 名前が完全一致する最初のnodeのindex。該当なしはエラー |
+| `model_node_transform(model, index)` | 初期ローカル姿勢（`NodeTransformComponent`） |
+| `model_node_children(model, index)` | 直接の子nodeのindex一覧（`&[usize]`） |
+| `model_skin_joints(model, skin_index)` | skinのjoint順に並んだnodeのindex一覧（`&[usize]`） |
+| `model_node_morph_target_count(model, index)` | Morph Target数。対象なしなら0 |
+| `model_node_weights(model, index)` | 初期weights（`Option<&[f32]>`）。node・meshともに未指定なら`None` |
+| `model_node_entity(entity, index)` | 対応するEntityId。未生成・削除済みなら`None`、範囲外はエラー |
+
+現在の姿勢は`model_node_entity()`で取得したEntityの`NodeTransformComponent`から読み取れます。
+
 ## 再生操作
 
 | API | 動作 |
 |---|---|
-| `play_animation(entity, index)` | インデックスで選択し、先頭から再生 |
+| `play_animation(entity, index)` | glTF内蔵アニメーションをindexで選択し、先頭から再生 |
 | `play_animation_by_name(entity, name)` | glTF内で最初に名前が一致したアニメーションを先頭から再生 |
+| `play_registered_animation(entity, id)` | 自作アニメーションを`AnimationAssetId`で選択し、先頭から再生 |
 | `pause_animation(entity)` | 現在時刻で一時停止 |
 | `resume_animation(entity)` | 現在時刻から再開 |
 | `set_animation_time(entity, time)` | 秒単位で再生位置を指定。再生・停止状態は維持 |
@@ -70,6 +89,8 @@ context.play_animation(entity, 0)?;
 
 ## 一覧と状態の取得
 
+`animation_count()`と`animation_name()`はglTF内蔵アニメーションが対象です。自作アニメーションは[Asset API](Asset.md)の`animation_assets()`で一覧を取得します。
+
 ```rust
 for index in 0..context.animation_count(entity)? {
     let name = context.animation_name(entity, index)?;
@@ -77,10 +98,127 @@ for index in 0..context.animation_count(entity)? {
 }
 
 if let Some(player) = context.get_component::<AnimationPlayerComponent>(entity) {
-    println!("index={}, time={}", player.animation_index(), player.time());
+    println!("source={:?}, time={}", player.source(), player.time());
 }
 ```
 
 `animation_name()`は`Result<Option<&str>>`を返します。名前未設定なら`None`、範囲外ならエラーです。文字列のコピーは行いません。
 
-Playerには`animation_index()`・`time()`・`speed()`・`is_looping()`・`is_playing()`があります。内部状態は非公開なので、変更にはAnimation APIを使用してください。
+`source()`は内蔵なら`AnimationSource::Model(index)`、自作なら`AnimationSource::Registered(id)`を返します。`time()`・`speed()`・`is_looping()`・`is_playing()`で再生状態を確認できます。
+
+## 任意アニメーションの作成
+
+右腕を上げて戻す動きと、球の形を変える動きを作ります。`basic_3d`の例に合わせて、Appの初期化時に次の2つをロードします。登録済みの場合は省略してください。
+
+```rust
+unsafe {
+    app.load_gltf_model("skeletal_model", "assets/models/cesium_man.glb", false)?;
+    app.load_gltf_model("kick_sphere", "assets/models/morph_sphere.glb", false)?;
+}
+```
+
+### 1. 対象nodeの確認
+
+手順1〜5はSceneの`on_enter()`内で順に実行します。`AnimationSystem`はSceneに一度だけ登録してください。
+
+```rust
+use kani_volcano_engine::prelude::*;
+use cgmath::{vec3, Deg, Quaternion, Rotation3};
+
+context.add_fixed_update_system("animation", AnimationSystem::default());
+let model = context.gltf_model_asset_id("skeletal_model")?;
+for index in 0..context.model_node_count(model)? {
+    println!("{index}: {:?}", context.model_node_name(model, index)?);
+}
+```
+
+### 2. 初期姿勢の取得
+
+`AnimationTrack.node`にはモデル内のnode indexを指定します。同名のnodeが複数ある場合は、一覧で目的のindexを確認してください。
+
+```rust
+let arm = context.model_node_index(model, "Skeleton_arm_joint_R")?;
+let start = context.model_node_transform(model, arm)?.rotation;
+let end = start * Quaternion::from_angle_x(Deg(45.0));
+```
+
+### 3. キーフレームの作成
+
+0.5秒で右腕をローカルX軸まわりに45度回転させ、1秒で初期姿勢に戻します。各キーには親nodeから見たローカル姿勢を指定します。回転の格納順は`[x, y, z, w]`です。
+
+```rust
+let rotation = |q: Quaternion<f32>| [q.v.x, q.v.y, q.v.z, q.s];
+let clip = ModelAnimation {
+    tracks: vec![AnimationTrack {
+        node: arm,
+        time: vec![0.0, 0.5, 1.0],
+        interpolation: Interpolation::Linear,
+        values: AnimationValues::Rotation(vec![rotation(start), rotation(end), rotation(start)]),
+    }],
+    ..Default::default()
+};
+```
+
+### 4. 登録と再生
+
+登録時に全trackの最終時刻から`duration`が決まります。再生には`spawn_gltf_model()`が返したroot Entityを使います。
+
+```rust
+let fighter = context.spawn_gltf_model("skeletal_model", Transform {
+    rotation: vec3(90.0, 90.0, 0.0),
+    ..Default::default()
+}, None)?;
+let arm_id = context.register_animation("arm_raise", clip)?;
+context.play_registered_animation(fighter, arm_id)?;
+context.set_animation_looping(fighter, false)?;
+```
+
+切り替え後のtrackにない属性は直前の値を維持します。例えば右腕を元に戻したい場合は、次のアニメーションにも右腕の初期回転を指定してください。
+
+### 5. Morph Animationの作成
+
+球の2つのMorph Targetを順番に適用します。`values`には各時刻のweightsをTarget順に並べます。最初と最後はモデルの初期値を使います。
+
+```rust
+let sphere_model = context.gltf_model_asset_id("kick_sphere")?;
+let node = context.model_node_index(sphere_model, "AnimatedMorphSphere")?;
+let target_count = context.model_node_morph_target_count(sphere_model, node)?;
+anyhow::ensure!(target_count == 2, "Expected two morph targets");
+let rest = context.model_node_weights(sphere_model, node)?.unwrap_or(&[0.0, 0.0]);
+let morph = ModelAnimation {
+    tracks: vec![AnimationTrack {
+        node,
+        time: vec![0.0, 0.5, 1.0, 1.5],
+        interpolation: Interpolation::Linear,
+        values: AnimationValues::Weights {
+            target_count,
+            values: vec![rest[0], rest[1], 1.0, 0.0, 0.0, 1.0, rest[0], rest[1]],
+        },
+    }],
+    ..Default::default()
+};
+let sphere = context.spawn_gltf_model("kick_sphere", Transform {
+    position: vec3(0.0, 1.2, 0.8),
+    scale: vec3(0.2, 0.2, 0.2),
+    ..Default::default()
+}, None)?;
+let morph_id = context.register_animation("sphere_shape", morph)?;
+context.play_registered_animation(sphere, morph_id)?;
+```
+
+再生時に対象nodeが生成されていない場合や、Morph Target数が一致しない場合はエラーになります。別モデルで再利用する場合は、同じnode indexが同じ部位を指すことも確認してください。
+
+### 6. アニメーションの解放
+
+再生終了後もPlayerは資産を参照します。以下は再生を確認した後、モデルを残して自作アニメーションを解放する例です。後から操作できるよう、EntityIdとAnimationAssetIdはSceneなどに保存してください。
+
+```rust
+context.remove_component::<AnimationPlayerComponent>(fighter);
+context.remove_component::<AnimationPlayerComponent>(sphere);
+context.unload_animation(arm_id)?;
+context.unload_animation(morph_id)?;
+```
+
+Scene所有のEntityは通常、`on_exit()`の前にdespawnされます。他に参照がなければ、`on_exit()`では資産の解放だけで済みます。
+
+複数のtrackを組み合わせた跳び蹴りと球の変形は、[edit_animation_scene.rs](../../examples/basic_3d/src/edit_animation_scene.rs)を参照してください。

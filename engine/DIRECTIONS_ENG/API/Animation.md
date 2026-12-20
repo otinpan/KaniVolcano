@@ -52,12 +52,31 @@ context.play_animation(entity, 0)?;
 - `AnimationSystem` updates each instance's weights. No separate morph system needs to be registered.
 - Missing normal or tangent target deltas are treated as zero. These deltas are not generated automatically to match the deformation.
 
+## Inspecting a Model
+
+Use the asset ID from `gltf_model_asset_id()` for `model` and the instance’s root Entity for `entity`. Each method returns a `Result`.
+
+| API | Returned value |
+|---|---|
+| `model_node_count(model)` | Total number of nodes in the model |
+| `model_node_name(model, index)` | Node name, or `None` for an unnamed node |
+| `model_node_index(model, name)` | Index of the first exact match, or an error if none match |
+| `model_node_transform(model, index)` | Initial local pose as a `NodeTransformComponent` |
+| `model_node_children(model, index)` | Direct child node indices as `&[usize]` |
+| `model_skin_joints(model, skin_index)` | Node indices in the skin’s joint order as `&[usize]` |
+| `model_node_morph_target_count(model, index)` | Number of morph targets, or zero if there are none |
+| `model_node_weights(model, index)` | Initial weights as `Option<&[f32]>`. Returns `None` if neither the node nor the mesh specifies weights |
+| `model_node_entity(entity, index)` | Entity ID for this node, or `None` if it was never spawned or has been despawned. An invalid index returns an error |
+
+To read the current pose, get the `NodeTransformComponent` of the Entity returned by `model_node_entity()`.
+
 ## Playback Controls
 
 | API | Behavior |
 |---|---|
-| `play_animation(entity, index)` | Select by index and play from the start |
+| `play_animation(entity, index)` | Play an embedded glTF animation by index from the start |
 | `play_animation_by_name(entity, name)` | Play the first matching glTF animation name from the start |
+| `play_registered_animation(entity, id)` | Play a custom clip by `AnimationAssetId` from the start |
 | `pause_animation(entity)` | Pause at the current time |
 | `resume_animation(entity)` | Resume from the current time |
 | `set_animation_time(entity, time)` | Seek in seconds without changing the playing state |
@@ -70,6 +89,8 @@ Non-looping playback stops at the endpoint. Paused players still apply the pose 
 
 ## Listing Animations and Reading State
 
+`animation_count()` and `animation_name()` cover embedded glTF animations. Use `animation_assets()` from the [Asset API](Asset.md) to list registered clips.
+
 ```rust
 for index in 0..context.animation_count(entity)? {
     let name = context.animation_name(entity, index)?;
@@ -77,10 +98,127 @@ for index in 0..context.animation_count(entity)? {
 }
 
 if let Some(player) = context.get_component::<AnimationPlayerComponent>(entity) {
-    println!("index={}, time={}", player.animation_index(), player.time());
+    println!("source={:?}, time={}", player.source(), player.time());
 }
 ```
 
 `animation_name()` returns `Result<Option<&str>>`: `None` for an unnamed animation, or an error for an invalid index. It does not copy the string.
 
-The player exposes `animation_index()`, `time()`, `speed()`, `is_looping()`, and `is_playing()`. Internal state is private; use Animation API to change it.
+`source()` returns `AnimationSource::Model(index)` for an embedded clip or `AnimationSource::Registered(id)` for a custom clip. Read playback state with `time()`, `speed()`, `is_looping()`, and `is_playing()`.
+
+## Creating Custom Animations
+
+This tutorial animates a character’s right arm and changes the shape of a sphere. Load both models during App setup. Skip this step if you already registered them under the names used in `basic_3d`.
+
+```rust
+unsafe {
+    app.load_gltf_model("skeletal_model", "assets/models/cesium_man.glb", false)?;
+    app.load_gltf_model("kick_sphere", "assets/models/morph_sphere.glb", false)?;
+}
+```
+
+### 1. Find the target node
+
+Run steps 1–5 in order inside the Scene’s `on_enter()`. Register `AnimationSystem` only once per Scene.
+
+```rust
+use kani_volcano_engine::prelude::*;
+use cgmath::{vec3, Deg, Quaternion, Rotation3};
+
+context.add_fixed_update_system("animation", AnimationSystem::default());
+let model = context.gltf_model_asset_id("skeletal_model")?;
+for index in 0..context.model_node_count(model)? {
+    println!("{index}: {:?}", context.model_node_name(model, index)?);
+}
+```
+
+### 2. Get the initial pose
+
+Use the node’s index within the model for `AnimationTrack.node`. If several nodes share a name, use the list above to choose the correct index.
+
+```rust
+let arm = context.model_node_index(model, "Skeleton_arm_joint_R")?;
+let start = context.model_node_transform(model, arm)?.rotation;
+let end = start * Quaternion::from_angle_x(Deg(45.0));
+```
+
+### 3. Create keyframes
+
+Rotate the right arm 45 degrees around its local X axis over half a second, then return it to its initial pose at one second. Each key stores the local pose relative to the parent node. Store quaternion components in `[x, y, z, w]` order.
+
+```rust
+let rotation = |q: Quaternion<f32>| [q.v.x, q.v.y, q.v.z, q.s];
+let clip = ModelAnimation {
+    tracks: vec![AnimationTrack {
+        node: arm,
+        time: vec![0.0, 0.5, 1.0],
+        interpolation: Interpolation::Linear,
+        values: AnimationValues::Rotation(vec![rotation(start), rotation(end), rotation(start)]),
+    }],
+    ..Default::default()
+};
+```
+
+### 4. Register and play the clip
+
+Registration sets `duration` to the latest key time across all tracks. Play the clip on the root Entity returned by `spawn_gltf_model()`.
+
+```rust
+let fighter = context.spawn_gltf_model("skeletal_model", Transform {
+    rotation: vec3(90.0, 90.0, 0.0),
+    ..Default::default()
+}, None)?;
+let arm_id = context.register_animation("arm_raise", clip)?;
+context.play_registered_animation(fighter, arm_id)?;
+context.set_animation_looping(fighter, false)?;
+```
+
+When you switch clips, properties without a track in the new clip keep their previous values. To return the right arm to its initial rotation, include that rotation in the next clip.
+
+### 5. Animate morph targets
+
+Apply the sphere’s two morph targets in sequence. For each key time, append the weights to `values` in target order. The first and last keys use the initial weights.
+
+```rust
+let sphere_model = context.gltf_model_asset_id("kick_sphere")?;
+let node = context.model_node_index(sphere_model, "AnimatedMorphSphere")?;
+let target_count = context.model_node_morph_target_count(sphere_model, node)?;
+anyhow::ensure!(target_count == 2, "Expected two morph targets");
+let rest = context.model_node_weights(sphere_model, node)?.unwrap_or(&[0.0, 0.0]);
+let morph = ModelAnimation {
+    tracks: vec![AnimationTrack {
+        node,
+        time: vec![0.0, 0.5, 1.0, 1.5],
+        interpolation: Interpolation::Linear,
+        values: AnimationValues::Weights {
+            target_count,
+            values: vec![rest[0], rest[1], 1.0, 0.0, 0.0, 1.0, rest[0], rest[1]],
+        },
+    }],
+    ..Default::default()
+};
+let sphere = context.spawn_gltf_model("kick_sphere", Transform {
+    position: vec3(0.0, 1.2, 0.8),
+    scale: vec3(0.2, 0.2, 0.2),
+    ..Default::default()
+}, None)?;
+let morph_id = context.register_animation("sphere_shape", morph)?;
+context.play_registered_animation(sphere, morph_id)?;
+```
+
+Playback returns an error if the instance lacks a target node or the morph target count differs. When reusing a clip on another model, check that each node index still identifies the intended body part.
+
+### 6. Unload the clips
+
+Players keep their references after playback ends. Save the Entity and animation IDs in your Scene so you can run this cleanup later. The following code removes the players and unloads the clips while keeping both models in the Scene.
+
+```rust
+context.remove_component::<AnimationPlayerComponent>(fighter);
+context.remove_component::<AnimationPlayerComponent>(sphere);
+context.unload_animation(arm_id)?;
+context.unload_animation(morph_id)?;
+```
+
+By default, the engine despawns Scene-owned Entities before calling `on_exit()`. If no other players reference the clips, you only need the two `unload_animation()` calls in `on_exit()`.
+
+See [edit_animation_scene.rs](../../examples/basic_3d/src/edit_animation_scene.rs) for a flying kick and sphere deformation that combine several tracks.

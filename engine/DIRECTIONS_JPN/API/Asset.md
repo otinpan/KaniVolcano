@@ -72,6 +72,19 @@ let bus: AudioBusId = context.audio_bus_id("bgm")?;
 
 これらはIDの取得のみで、再生は開始しません。
 
+## 自作アニメーション
+
+`register_animation(name, clip)`で`ModelAnimation`を登録し、`AnimationAssetId`を取得します。登録名が重複する場合やキーフレームが不正な場合はエラーになります。
+
+```rust
+let id = context.register_animation("arm_raise", clip)?;
+context.play_registered_animation(entity, id)?;
+```
+
+登録済みのIDは`context.animation_asset_id("arm_raise")?`で取得できます。登録名はglTF内蔵のアニメーション名とは別に管理されます。
+
+登録した資産はモデルを解放しても残ります。再ロード後も対象nodeとMorph Targetに互換性があれば同じIDで再生できます。[作成例と再生方法](Animation.md#任意アニメーションの作成)も参照してください。
+
 ## 資産の一覧
 
 各メソッドは、登録済み資産のIDと参照を返すiteratorです。
@@ -81,6 +94,7 @@ let bus: AudioBusId = context.audio_bus_id("bgm")?;
 | `mesh_assets()` | `(MeshAssetId, &MeshAsset)` |
 | `texture_assets()` | `(TextureAssetId, &TextureAsset)` |
 | `font_assets()` | `(FontAssetId, &FontAsset)` |
+| `animation_assets()` | `(AnimationAssetId, &AnimationAsset)` |
 | `audio_assets()` | `(AudioAssetId, &AudioAsset)` |
 | `audio_emitters()` | `(AudioEmitterId, &AudioEmitterResource)` |
 | `audio_buses()` | `(AudioBusId, &AudioBusResource)` |
@@ -92,6 +106,10 @@ for (id, mesh) in context.mesh_assets() {
 ```
 
 ## 明示的な解放
+
+自作アニメーションは参照数が0になっても自動解放されません。すべてのPlayerが別のclipに切り替わるか削除された後に、`context.unload_animation(id)?`で解放します。一時停止・再生終了だけでは参照が残るため、解放はエラーになります。
+
+### GPU資産
 
 参照数が0の資産を、`auto_release`に関係なく登録解除します。GPU資産の破棄は、次のRenderSystem処理で行われます。
 

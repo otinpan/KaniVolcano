@@ -72,6 +72,19 @@ let bus: AudioBusId = context.audio_bus_id("bgm")?;
 
 These methods only retrieve IDs; they do not start playback.
 
+## Custom Animations
+
+`register_animation(name, clip)` registers a `ModelAnimation` and returns an `AnimationAssetId`. Duplicate registration names and invalid keyframes return errors.
+
+```rust
+let id = context.register_animation("arm_raise", clip)?;
+context.play_registered_animation(entity, id)?;
+```
+
+Look up the ID later with `context.animation_asset_id("arm_raise")?`. Registered names are independent of animation names embedded in glTF files.
+
+Unloading a model keeps its custom clips registered. After reloading the model, you can reuse the same clip ID if the target nodes and morph targets are compatible. See [Creating Custom Animations](Animation.md#creating-custom-animations).
+
 ## Asset Lists
 
 Each method returns an iterator of registered asset IDs and references.
@@ -81,6 +94,7 @@ Each method returns an iterator of registered asset IDs and references.
 | `mesh_assets()` | `(MeshAssetId, &MeshAsset)` |
 | `texture_assets()` | `(TextureAssetId, &TextureAsset)` |
 | `font_assets()` | `(FontAssetId, &FontAsset)` |
+| `animation_assets()` | `(AnimationAssetId, &AnimationAsset)` |
 | `audio_assets()` | `(AudioAssetId, &AudioAsset)` |
 | `audio_emitters()` | `(AudioEmitterId, &AudioEmitterResource)` |
 | `audio_buses()` | `(AudioBusId, &AudioBusResource)` |
@@ -92,6 +106,10 @@ for (id, mesh) in context.mesh_assets() {
 ```
 
 ## Explicit Unloading
+
+Custom clips stay registered when their reference count reaches zero. Call `context.unload_animation(id)?` once all players have switched to another clip or been removed. Paused and finished players still hold references, so unloading a clip they use returns an error.
+
+### GPU Assets
 
 Unregister assets with zero references, regardless of `auto_release`. GPU destruction runs during the next RenderSystem stage.
 

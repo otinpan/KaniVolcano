@@ -55,9 +55,11 @@ let removed = context.remove_component::<TransformComponent>(entity);
 
 `remove_component()` returns `true` if removed, or `false` if absent. It releases the component’s asset references and does not return the removed value.
 
+The engine also tracks references from `AnimationPlayerComponent` to registered clips. Use the [Animation API](Animation.md) to switch clips. Removing the player or despawning its Entity releases the reference. The clip stays registered until you call `unload_animation()`.
+
 ### Mutable Access Restrictions
 
-`get_component_mut()` and `get_component_pool_mut()` return `None` for `MeshRendererComponent`, `PendingPrimitiveMeshComponent`, and `GltfModelRootComponent`. Queries requesting mutable access to these types return an empty iterator.
+`get_component_mut()` and `get_component_pool_mut()` return `None` for `MeshRendererComponent`, `PendingPrimitiveMeshComponent`, `GltfModelRootComponent`, and `AnimationPlayerComponent`. Queries requesting mutable access to these types return an empty iterator.
 
 Read-only access remains available, including `query2_mut::<TransformComponent, MeshRendererComponent>()`. Use `set_material()` to change materials or `add_component()` to replace a whole component.
 

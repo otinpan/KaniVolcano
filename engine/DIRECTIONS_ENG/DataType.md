@@ -34,6 +34,21 @@ pub struct MeshAsset {
 
 A `MeshAsset` owns a `MeshHandle` used by the Vulkan renderer. `ref_count` tracks how many entities are using the mesh. If `auto_release` is `true`, the mesh is released when the reference count reaches zero.
 
+### Animation
+
+| Type | Purpose |
+|---|---|
+| `ModelAnimation` | A clip. Registration calculates its `duration` in seconds from its `tracks` |
+| `AnimationTrack` | Animates one property of one node. `node` is the model’s node index and `time` holds key times in seconds |
+| `AnimationValues` | `Translation` and `Scale` use three components. `Rotation` stores quaternions in `[x, y, z, w]` order. `Weights` stores morph target weights for each key |
+| `Interpolation` | `Step` holds the current value until the next key. `Linear` (default) uses linear interpolation for vectors and weights and spherical linear interpolation for rotations. `CubicSpline` uses tangents to shape the curve |
+| `AnimationAssetId` | ID returned by `register_animation()` for a custom clip |
+| `AnimationSource` | The player’s current source. `Model(index)` selects an embedded glTF animation and `Registered(id)` selects a custom clip |
+
+Key times must be finite, nonnegative, and strictly increasing. A clip can have only one track per node and property.
+
+For `CubicSpline`, store each key’s incoming tangent, value, and outgoing tangent in that order. For `Weights`, each of these three blocks contains `target_count` scalars. See [Creating Custom Animations](API/Animation.md#creating-custom-animations).
+
 ### `FontAssetId`
 `FontAssetId` identifies a `FontAsset`.
 ```rust

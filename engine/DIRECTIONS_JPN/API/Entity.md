@@ -100,6 +100,8 @@ EntityにComponentを追加・上書きし、`Result<()>`を返します。Entit
 
 資産を持つComponentでは、新しい資産の参照数を増やしてから、上書きされるComponentの参照数を減らします。利用者によるretain/releaseは不要です。
 
+`AnimationPlayerComponent`が自作アニメーションを参照する場合も同様です。再生先の変更には[Animation API](Animation.md)を使用します。Playerの削除や`despawn()`で参照は外れますが、登録したアニメーションは`unload_animation()`まで残ります。
+
 ### Component削除
 
 ```rust
@@ -147,7 +149,7 @@ let pool_mut = context.get_component_pool_mut::<TransformComponent>();
 
 ### 可変アクセスの制限
 
-`MeshRendererComponent`・`PendingPrimitiveMeshComponent`・`GltfModelRootComponent`は資産の参照管理が必要なため、`get_component_mut()`と`get_component_pool_mut()`は`None`を返します。これらを可変取得するqueryは空のiteratorを返します。
+`MeshRendererComponent`・`PendingPrimitiveMeshComponent`・`GltfModelRootComponent`・`AnimationPlayerComponent`は資産の参照管理が必要なため、`get_component_mut()`と`get_component_pool_mut()`は`None`を返します。これらを可変取得するqueryは空のiteratorを返します。
 
 読み取りは可能です。`query2_mut::<TransformComponent, MeshRendererComponent>()`のように、管理対象を読み取り側に指定することもできます。Material変更は`set_material()`、Component全体の交換は`add_component()`を使用してください。
 

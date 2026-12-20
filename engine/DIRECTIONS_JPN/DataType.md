@@ -31,6 +31,21 @@ pub struct MeshAsset {
 `MeshAsset`は内部にVulkan側で使用するメッシュの識別子である、`MeshHandle`を持ちます。また、このメッシュをもつEntityをカウントする`ref_count`を持ちます。
 `ref_count`が0かつ`auto_release`がtrueなら、自動的にこのメッシュはリリースされます。
 
+### アニメーション
+
+| 型 | 用途 |
+|---|---|
+| `ModelAnimation` | 1つのアニメーション。登録時に`tracks`から再生時間`duration`を秒単位で計算 |
+| `AnimationTrack` | 1つのnodeの1属性を指定。`node`はモデル内のindex、`time`は各キーの時刻（秒） |
+| `AnimationValues` | `Translation`・`Scale`は3成分、`Rotation`はQuaternionの`[x, y, z, w]`、`Weights`は各時刻のMorph Targetの重み |
+| `Interpolation` | `Step`は次のキーまで値を維持。`Linear`（既定）は線形補間、回転は球面線形補間。`CubicSpline`は接線を使った曲線補間 |
+| `AnimationAssetId` | `register_animation()`が返す自作アニメーションのID |
+| `AnimationSource` | Playerの再生元。`Model(index)`はglTF内蔵、`Registered(id)`は自作アニメーション |
+
+時刻は0以上の有限値を重複なく昇順に指定します。同じnodeの同じ属性を複数のtrackに指定することはできません。
+
+`CubicSpline`ではキーごとに「入る接線・値・出る接線」の順で格納します。`Weights`では各ブロックに`target_count`個の値が必要です。[作成例](API/Animation.md#任意アニメーションの作成)も参照してください。
+
 ### `FontAssetId`
 `FontAssetId`は`FontAsset`の識別子です。
 ```rust
