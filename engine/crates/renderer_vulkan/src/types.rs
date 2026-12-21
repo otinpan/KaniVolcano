@@ -1,8 +1,9 @@
-use cgmath::{Matrix4, vec3};
+use cgmath::{Matrix4, Vector3, vec3};
 use vulkanalia::prelude::v1_0::*;
 use std::collections::HashMap;
 
 use super::model::MeshData;
+use super::uniform::{MAX_POINT_LIGHTS, MAX_SPOT_LIGHTS};
 use super::vertex::{DebugLineVertex, Mesh3DVertex, SourceVertex, VertexLayout};
 use kani_volcano_math::Transform;
 
@@ -93,6 +94,8 @@ pub struct VulkanData {
     pub depth_image_view: vk::ImageView,
     // Camera
     pub camera: RenderCamera,
+    // Light
+    pub lights: RenderLights,
 }
 
 #[derive(Clone, Debug)]
@@ -338,6 +341,77 @@ impl Default for RenderCamera {
             far: 0.0,
         }
     }
+}
+
+/// World-space lights for one frame. Only the first count entries are active.
+#[derive(Clone, Debug, Default)]
+pub struct RenderLights {
+    pub point_lights: [RenderPointLight; MAX_POINT_LIGHTS],
+    pub spot_lights: [RenderSpotLight; MAX_SPOT_LIGHTS],
+    pub point_count: usize,
+    pub spot_count: usize,
+
+    pub directional: Option<RenderDirectionalLight>,
+    pub ambient: Option<RenderAmbientLight>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RenderPointLight {
+    pub position: Vector3<f32>,
+    pub color: Vector3<f32>,
+    pub intensity: f32,
+    pub range: f32,
+}
+
+impl Default for RenderPointLight {
+    fn default() -> Self {
+        Self {
+            position: vec3(0.0, 0.0, 0.0),
+            color: vec3(1.0, 1.0, 1.0),
+            intensity: 1.0,
+            range: 10.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RenderSpotLight {
+    pub position: Vector3<f32>,
+    pub direction: Vector3<f32>,
+    pub color: Vector3<f32>,
+    pub intensity: f32,
+    pub range: f32,
+    /// Inner cone half-angle in degrees.
+    pub inner_angle: f32,
+    /// Outer cone half-angle in degrees.
+    pub outer_angle: f32,
+}
+
+impl Default for RenderSpotLight {
+    fn default() -> Self {
+        Self {
+            position: vec3(0.0, 0.0, 0.0),
+            direction: vec3(1.0, 0.0, 0.0),
+            color: vec3(1.0, 1.0, 1.0),
+            intensity: 1.0,
+            range: 10.0,
+            inner_angle: 15.0,
+            outer_angle: 25.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RenderDirectionalLight {
+    pub direction: Vector3<f32>,
+    pub color: Vector3<f32>,
+    pub intensity: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RenderAmbientLight {
+    pub color: Vector3<f32>,
+    pub intensity: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
