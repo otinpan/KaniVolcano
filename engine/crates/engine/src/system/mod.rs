@@ -23,7 +23,7 @@ mod job;
 mod time_management;
 
 pub use api::{
-    AnimationApi,
+    AnimationApi, LightApi,
     AssetApi, EntityApi, InputApi, ObjectApi, RenderCommandApi, SceneCommandApi, TimeApi, AssetLoadApi, AudioApi, JobApi, 
     TimeManagementApi,
 };

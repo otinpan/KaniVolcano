@@ -18,6 +18,7 @@ mod audio_api;
 mod job_api;
 mod time_management_api;
 mod animation_api;
+mod light_api;
 
 pub use asset_api::AssetApi;
 pub use animation_api::AnimationApi;
@@ -31,4 +32,5 @@ pub use asset_load_api::AssetLoadApi;
 pub use audio_api::AudioApi;
 pub use job_api::JobApi;
 pub use time_management_api::TimeManagementApi;
+pub use light_api::LightApi;
 pub(crate) use job_api::register_job_system;

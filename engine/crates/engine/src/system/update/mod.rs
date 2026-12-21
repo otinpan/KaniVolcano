@@ -109,6 +109,7 @@ impl<'a> UpdateContext<'a> {
 
 impl super::api::JobApi for UpdateContext<'_> {}
 
+
 impl EntityApi for UpdateContext<'_> {
     fn world(&self) -> &World {
         &self.world
@@ -223,6 +224,7 @@ impl TimeManagementApi for UpdateContext<'_>{
         &mut self.time_management_commands
     }
 }
+
 
 
 pub struct ScheduledUpdateSystem {

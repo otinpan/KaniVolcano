@@ -21,12 +21,13 @@ mod time;
 mod world;
 
 pub use app::App;
-pub use system::{AnimationApi, AnimationSystem, TransformSystem, SkinningSystem};
+pub use system::{AnimationApi, AnimationSystem, LightApi, TransformSystem, SkinningSystem};
 pub use component::{
     CameraComponent, Component, Material, MeshRendererComponent, NameComponent, PendingPrimitiveMeshComponent,
     RotatorComponent, SceneId, SceneOwnedComponent, TagsComponent, VisibilityComponent, TextComponent, TextPipeline, AudioSourceComponent,
     DrawOrderComponent, AlphaMode, ParentComponent, GltfModelRootComponent, NodeTransformComponent,
     GlobalTransformComponent, TransformComponent, AnimationPlayerComponent, AnimationSource, SkinningComponent, MorphComponent,
+    SpotLightComponent, PointLightComponent, DirectionalLightComponent, AmbientLightComponent,
 };
 pub use ecs::{ComponentPool, EntityId, Registry};
 pub use input::Input;
@@ -60,6 +61,7 @@ pub use kani_volcano_animation::{ModelAnimation, AnimationTrack, AnimationValues
 pub use world::World;
 
 pub mod prelude {
+    pub use crate::{LightApi, AmbientLightComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent};
     pub use crate::SkinningSystem;
     pub use crate::{AnimationApi, AnimationSystem, AnimationPlayerComponent, AnimationSource, SkinningComponent};
     pub use crate::{GlobalTransformComponent, TransformSystem, NodeTransformComponent, TransformComponent};

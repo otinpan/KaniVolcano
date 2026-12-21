@@ -14,6 +14,7 @@ use winit::keyboard::KeyCode;
 // b -> play reverse
 // r -> load async
 // u -> try unloading animation
+// 1 -> space -> 3 -> b -> space -> p -> space -> 4
 #[derive(Default)]
 pub struct EditAnimationScene {
     demo: Option<Demo>,

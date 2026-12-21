@@ -26,6 +26,7 @@ mod node_transform;
 mod transform;
 mod skinning;
 mod morph;
+mod light;
 
 pub use audio::AudioSourceComponent;
 pub use animation_player::{AnimationPlayerComponent, AnimationSource};
@@ -47,6 +48,7 @@ pub use global_transform::GlobalTransformComponent;
 pub use node_transform::NodeTransformComponent;
 pub use skinning::SkinningComponent;
 pub use morph::MorphComponent;
+pub use light::{PointLightComponent, SpotLightComponent, DirectionalLightComponent, AmbientLightComponent};
 
 // Component does not have short reference like &'a str, &String
 pub trait Component: 'static {}
