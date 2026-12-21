@@ -96,7 +96,7 @@ fn spawn_gltf_node<A: EntityApi + ?Sized>(
     Ok(())
 }
 
-pub(super) fn convert_node_transform(source: &ModelNodeTransform) -> Result<NodeTransformComponent> {
+pub(in crate::system) fn convert_node_transform(source: &ModelNodeTransform) -> Result<NodeTransformComponent> {
     let (position, scale, rotation, expected) = match source {
         ModelNodeTransform::Trs {
             translation,

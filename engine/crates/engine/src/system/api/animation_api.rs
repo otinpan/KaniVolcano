@@ -140,6 +140,7 @@ pub(super) fn validate_targets(api: &(impl EntityApi + ?Sized), entity: EntityId
 fn start_animation(api: &mut (impl EntityApi + ?Sized), entity: EntityId, source: AnimationSource) -> Result<()> {
     // Only copy playback state. add_component validates and transfers asset ownership.
     let mut player = api.get_component::<AnimationPlayerComponent>(entity).cloned().unwrap_or_default();
+    player.transition = None;
     player.playback.source = source;
     player.playback.time = 0.0;
     player.playback.playing = true;
@@ -332,6 +333,66 @@ mod tests {
         ctx.play_registered_animation(root, morph).unwrap();
         assert!(ctx.despawn(root));
         ctx.unload_animation(morph).unwrap();
+    }
+
+    #[test]
+    fn transition_references_survive_failed_replacement_and_release_on_interruption() {
+        use crate::component::{AnimationPlayback, AnimationTransition};
+        let mut world = World::default();
+        let mut resources = Resources::default();
+        let mut scheduler = Scheduler::default();
+        let input = Input::default();
+        let time = Time::default();
+        let model = resources.insert_gltf_model_asset(GltfModel {
+            animations: vec![ModelAnimation::default()], ..Default::default()
+        }, vec![], vec![], vec![], false).unwrap();
+        let mut ctx = SceneContext::new(SceneId(1), &mut world, &input, &time,
+            &mut resources, &mut scheduler);
+        let root = ctx.spawn();
+        let node = ctx.spawn();
+        ctx.add_component(node, NodeTransformComponent::default()).unwrap();
+        ctx.add_component(root, GltfModelRootComponent::new(model, vec![Some(node)])).unwrap();
+        let clip = || ModelAnimation {
+            tracks: vec![crate::AnimationTrack {
+                time: vec![0.0], values: AnimationValues::Translation(vec![[0.0; 3]]),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let a = ctx.register_animation("a", clip()).unwrap();
+        let b = ctx.register_animation("b", clip()).unwrap();
+        let playback = |id| AnimationPlayback {
+            source: AnimationSource::Registered(id), playing: true, ..Default::default()
+        };
+        let fade = |from, to| AnimationPlayerComponent {
+            playback: playback(to),
+            transition: Some(AnimationTransition { from: playback(from), elapsed: 0.0, duration: 1.0 }),
+        };
+        let counts = |ctx: &SceneContext<'_>| {
+            [a, b].map(|id| AssetApi::resources(ctx).animation_asset(id).unwrap().ref_count)
+        };
+
+        ctx.play_registered_animation(root, a).unwrap();
+        ctx.add_component(root, fade(a, b)).unwrap();
+        assert_eq!(counts(&ctx), [1, 1]);
+        assert!(ctx.add_component(root, fade(AnimationAssetId(999), a)).is_err());
+        assert_eq!(counts(&ctx), [1, 1]);
+        assert_eq!(ctx.get_component::<AnimationPlayerComponent>(root).unwrap().previous_source(),
+            Some(AnimationSource::Registered(a)));
+
+        ctx.play_registered_animation(root, b).unwrap();
+        assert!(!ctx.get_component::<AnimationPlayerComponent>(root).unwrap().is_transitioning());
+        assert_eq!(counts(&ctx), [0, 1]);
+        ctx.add_component(root, fade(a, a)).unwrap();
+        assert_eq!(counts(&ctx), [2, 0]);
+        assert!(ctx.remove_component::<AnimationPlayerComponent>(root));
+        assert_eq!(counts(&ctx), [0, 0]);
+        ctx.add_component(root, fade(a, b)).unwrap();
+        ctx.play_animation(root, 0).unwrap();
+        assert_eq!(counts(&ctx), [0, 0]);
+        ctx.add_component(root, fade(a, b)).unwrap();
+        assert!(ctx.despawn(root));
+        assert_eq!(counts(&ctx), [0, 0]);
     }
 
     #[test]

@@ -30,6 +30,7 @@ mod light;
 
 pub use audio::AudioSourceComponent;
 pub use animation_player::{AnimationPlayerComponent, AnimationSource};
+pub(crate) use animation_player::{AnimationPlayback, AnimationTransition};
 pub use camera::CameraComponent;
 pub use transform::TransformComponent;
 pub use material::{Material,AlphaMode};

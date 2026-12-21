@@ -1,5 +1,5 @@
 use crate::{
-    AnimationPlayerComponent, AnimationSource,
+    AnimationAssetId, AnimationPlayerComponent, AnimationSource,
     Component, ComponentPool, EntityId, MeshRendererComponent, RenderCommandQueue, Resources, World,
     MeshAssetId, GltfModelRootComponent, ParentComponent, PendingPrimitiveMeshComponent,
 };
@@ -12,6 +12,16 @@ fn owns_assets<T: Component>() -> bool {
         || type_id == TypeId::of::<AnimationPlayerComponent>()
         || type_id == TypeId::of::<PendingPrimitiveMeshComponent>()
         || type_id == TypeId::of::<GltfModelRootComponent>()
+}
+
+// Each playback owns a reference, even when both play the same clip.
+fn registered_clips(player: &AnimationPlayerComponent) -> impl Iterator<Item = AnimationAssetId> {
+    [Some(player.source()), player.previous_source()].into_iter().filter_map(|source| {
+        match source {
+            Some(AnimationSource::Registered(id)) => Some(id),
+            _ => None,
+        }
+    })
 }
 
 pub trait EntityApi {
@@ -84,9 +94,17 @@ pub trait EntityApi {
     fn add_component<T: Component>(&mut self, entity: EntityId, component: T) -> anyhow::Result<()> {
         anyhow::ensure!(self.world().contains(entity), "Entity not found: {entity:?}");
         if let Some(player) = (&component as &dyn Any).downcast_ref::<AnimationPlayerComponent>() {
-            if let AnimationSource::Registered(id) = player.source() {
-                super::animation_api::validate_targets(self, entity, player.source())?;
-                self.resources_mut().retain_animation(id)?;
+            let mut retained = None;
+            for id in registered_clips(player) {
+                let result = super::animation_api::validate_targets(self, entity, AnimationSource::Registered(id))
+                    .and_then(|_| self.resources_mut().retain_animation(id));
+                if let Err(error) = result {
+                    if let Some(first) = retained {
+                        self.resources_mut().release_animation(first);
+                    }
+                    return Err(error);
+                }
+                retained = Some(id);
             }
         } else {
             self.resources_mut().retain_component_assets(&component)?;
@@ -104,7 +122,7 @@ pub trait EntityApi {
         };
         let component = &component as &dyn Any;
         if let Some(player) = component.downcast_ref::<AnimationPlayerComponent>() {
-            if let AnimationSource::Registered(id) = player.source() {
+            for id in registered_clips(player) {
                 self.resources_mut().release_animation(id);
             }
         }

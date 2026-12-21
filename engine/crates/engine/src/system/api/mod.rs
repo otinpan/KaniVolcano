@@ -25,6 +25,7 @@ pub use animation_api::AnimationApi;
 pub use entity_api::EntityApi;
 pub use input_api::InputApi;
 pub use object_api::ObjectApi;
+pub(super) use object_api::convert_node_transform;
 pub use render_command_api::RenderCommandApi;
 pub use scene_api::SceneCommandApi;
 pub use time_api::TimeApi;
