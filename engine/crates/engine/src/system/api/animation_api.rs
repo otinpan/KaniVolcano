@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use kani_volcano_animation::{GltfModel, ModelNode};
+use crate::component::AnimationTransition;
 use crate::{AnimationValues, GltfModelAssetId, MorphComponent, NodeTransformComponent};
 use crate::{AnimationAssetId, AnimationPlayerComponent, AnimationSource, AssetApi, EntityApi, EntityId, GltfModelRootComponent};
 
@@ -69,22 +70,38 @@ pub trait AnimationApi: EntityApi + AssetApi {
 
     /// Starts at zero, preserving speed and looping settings.
     fn play_animation(&mut self, entity: EntityId, animation_index: usize) -> Result<()> {
-        ensure!(model(self, entity)?.animations.get(animation_index).is_some(),
-            "Animation index out of range: {animation_index}");
-        start_animation(self, entity, AnimationSource::Model(animation_index))
+        self.crossfade_animation(entity, animation_index, 0.0)
     }
 
     /// Plays a registered clip on the instantiated nodes of a glTF root.
     fn play_registered_animation(&mut self, entity: EntityId, id: AnimationAssetId) -> Result<()> {
-        start_animation(self, entity, AnimationSource::Registered(id))
+        self.crossfade_registered_animation(entity, id, 0.0)
     }
 
     /// Uses the first matching glTF animation name.
     fn play_animation_by_name(&mut self, entity: EntityId, name: &str) -> Result<()> {
+        self.crossfade_animation_by_name(entity, name, 0.0)
+    }
+
+    /// Fades to a model clip over `duration` seconds. Zero or no player starts immediately.
+    /// Interrupting a fade uses its current destination as the new source.
+    fn crossfade_animation(&mut self, entity: EntityId, animation_index: usize, duration: f32) -> Result<()> {
+        ensure!(model(self, entity)?.animations.get(animation_index).is_some(),
+            "Animation index out of range: {animation_index}");
+        start_animation(self, entity, AnimationSource::Model(animation_index), duration)
+    }
+
+    /// Fades to the first matching glTF animation name.
+    fn crossfade_animation_by_name(&mut self, entity: EntityId, name: &str, duration: f32) -> Result<()> {
         let index = model(self, entity)?.animations.iter()
             .position(|animation| animation.name.as_deref() == Some(name))
             .with_context(|| format!("Animation not found: {name}"))?;
-        self.play_animation(entity, index)
+        self.crossfade_animation(entity, index, duration)
+    }
+
+    /// Fades to a registered clip using the same timing as `crossfade_animation`.
+    fn crossfade_registered_animation(&mut self, entity: EntityId, id: AnimationAssetId, duration: f32) -> Result<()> {
+        start_animation(self, entity, AnimationSource::Registered(id), duration)
     }
 
     fn pause_animation(&mut self, entity: EntityId) -> Result<()> {
@@ -137,14 +154,24 @@ pub(super) fn validate_targets(api: &(impl EntityApi + ?Sized), entity: EntityId
     Ok(())
 }
 
-fn start_animation(api: &mut (impl EntityApi + ?Sized), entity: EntityId, source: AnimationSource) -> Result<()> {
-    // Only copy playback state. add_component validates and transfers asset ownership.
-    let mut player = api.get_component::<AnimationPlayerComponent>(entity).cloned().unwrap_or_default();
-    player.transition = None;
-    player.playback.source = source;
-    player.playback.time = 0.0;
-    player.playback.playing = true;
-    api.add_component(entity, player)
+fn start_animation(
+    api: &mut (impl EntityApi + ?Sized),
+    entity: EntityId,
+    source: AnimationSource,
+    duration: f32,
+) -> Result<()> {
+    ensure!(duration.is_finite() && duration >= 0.0, "Invalid transition duration");
+    let current = api.get_component::<AnimationPlayerComponent>(entity);
+    let mut playback = current.map(|p| p.playback.clone()).unwrap_or_default();
+    let transition = current.filter(|_| duration > 0.0).map(|p| AnimationTransition {
+        from: p.playback.clone(),
+        elapsed: 0.0,
+        duration,
+    });
+    playback.source = source;
+    playback.time = 0.0;
+    playback.playing = true;
+    api.add_component(entity, AnimationPlayerComponent { playback, transition })
 }
 
 fn model<A: AnimationApi + ?Sized>(api: &A, entity: EntityId) -> Result<&GltfModel> {
@@ -372,9 +399,11 @@ mod tests {
             [a, b].map(|id| AssetApi::resources(ctx).animation_asset(id).unwrap().ref_count)
         };
 
-        ctx.play_registered_animation(root, a).unwrap();
-        ctx.add_component(root, fade(a, b)).unwrap();
+        ctx.crossfade_registered_animation(root, a, 0.5).unwrap();
+        assert!(!ctx.get_component::<AnimationPlayerComponent>(root).unwrap().is_transitioning());
+        ctx.crossfade_registered_animation(root, b, 0.5).unwrap();
         assert_eq!(counts(&ctx), [1, 1]);
+        assert!(ctx.crossfade_registered_animation(root, AnimationAssetId(999), 0.5).is_err());
         assert!(ctx.add_component(root, fade(AnimationAssetId(999), a)).is_err());
         assert_eq!(counts(&ctx), [1, 1]);
         assert_eq!(ctx.get_component::<AnimationPlayerComponent>(root).unwrap().previous_source(),
@@ -387,12 +416,63 @@ mod tests {
         assert_eq!(counts(&ctx), [2, 0]);
         assert!(ctx.remove_component::<AnimationPlayerComponent>(root));
         assert_eq!(counts(&ctx), [0, 0]);
-        ctx.add_component(root, fade(a, b)).unwrap();
+        ctx.crossfade_registered_animation(root, a, 0.5).unwrap();
+        ctx.crossfade_registered_animation(root, b, 0.5).unwrap();
+        ctx.crossfade_animation(root, 0, 0.25).unwrap();
+        assert_eq!(counts(&ctx), [0, 1]);
+        assert_eq!(ctx.get_component::<AnimationPlayerComponent>(root).unwrap().previous_source(),
+            Some(AnimationSource::Registered(b)));
         ctx.play_animation(root, 0).unwrap();
         assert_eq!(counts(&ctx), [0, 0]);
-        ctx.add_component(root, fade(a, b)).unwrap();
+        ctx.crossfade_registered_animation(root, a, 0.25).unwrap();
+        assert_eq!(counts(&ctx), [1, 0]);
+        ctx.crossfade_registered_animation(root, b, 0.25).unwrap();
+        assert_eq!(counts(&ctx), [1, 1]);
         assert!(ctx.despawn(root));
         assert_eq!(counts(&ctx), [0, 0]);
+    }
+
+    #[test]
+    fn crossfade_preserves_source_time_and_rejects_invalid_requests() {
+        let mut world = World::default();
+        let mut resources = Resources::default();
+        let mut scheduler = Scheduler::default();
+        let input = Input::default();
+        let time = Time::default();
+        let model = resources.insert_gltf_model_asset(GltfModel {
+            animations: vec![
+                ModelAnimation { duration: 2.0, ..Default::default() },
+                ModelAnimation { name: Some("Walk".into()), ..Default::default() },
+            ],
+            ..Default::default()
+        }, vec![], vec![], vec![], false).unwrap();
+        let mut ctx = SceneContext::new(SceneId(1), &mut world, &input, &time,
+            &mut resources, &mut scheduler);
+        let root = ctx.spawn();
+        ctx.add_component(root, GltfModelRootComponent::new(model, vec![])).unwrap();
+        ctx.crossfade_animation(root, 0, 0.5).unwrap();
+        assert!(!ctx.get_component::<AnimationPlayerComponent>(root).unwrap().is_transitioning());
+        ctx.set_animation_time(root, 1.5).unwrap();
+        ctx.set_animation_speed(root, 0.5).unwrap();
+        ctx.set_animation_looping(root, false).unwrap();
+        ctx.crossfade_animation_by_name(root, "Walk", 0.3).unwrap();
+        for invalid in [-1.0, f32::INFINITY, f32::NAN] {
+            assert!(ctx.crossfade_animation(root, 0, invalid).is_err());
+        }
+        assert!(ctx.crossfade_animation(root, 99, 0.5).is_err());
+        assert!(ctx.crossfade_animation_by_name(root, "missing", 0.5).is_err());
+        let player = ctx.get_component::<AnimationPlayerComponent>(root).unwrap();
+        assert_eq!(player.source(), AnimationSource::Model(1));
+        assert_eq!(player.previous_source(), Some(AnimationSource::Model(0)));
+        assert_eq!(player.transition_progress(), Some(0.0));
+        let transition = player.transition.as_ref().unwrap();
+        assert_eq!(transition.from.time, 1.5);
+        assert_eq!(transition.duration, 0.3);
+        assert_eq!(player.time(), 0.0);
+        assert_eq!(player.speed(), 0.5);
+        assert!(player.is_playing() && !player.is_looping());
+        ctx.crossfade_animation(root, 0, 0.0).unwrap();
+        assert!(!ctx.get_component::<AnimationPlayerComponent>(root).unwrap().is_transitioning());
     }
 
     #[test]
