@@ -8,7 +8,7 @@ Plays glTF / GLB node animation (translation, rotation, and scale), skeletal ani
 - Target the root Entity returned by `spawn_gltf_model()`. It must have `GltfModelRootComponent` referencing a valid model asset.
 - Register `AnimationSystem` in the Scene. API calls alone do not advance playback or update poses.
 - STEP, LINEAR, and CUBICSPLINE interpolation are supported.
-- Each instance plays one animation at a time. Blending and layers are not supported.
+- Each instance evaluates one clip during normal playback and up to two during a crossfade. Animation layers are not supported.
 
 ## Loading and Playback
 
@@ -87,6 +87,45 @@ All return `Result<()>`. Controls other than starting playback require a player.
 
 Non-looping playback stops at the endpoint. Paused players still apply the pose at the selected time, so `set_animation_time()` can be used to inspect poses.
 
+## Crossfading
+
+Fade from the current clip to another clip. You can mix embedded glTF animations and registered clips.
+
+| API | Destination |
+|---|---|
+| `crossfade_animation(entity, index, duration)` | Embedded clip by index |
+| `crossfade_animation_by_name(entity, name, duration)` | First matching embedded clip by name |
+| `crossfade_registered_animation(entity, id, duration)` | Registered clip by `AnimationAssetId` |
+
+For example, start the idle clip after spawning `robot_expressive.glb`, then fade into walking over 0.3 seconds when movement starts.
+
+```rust
+// Start playback in on_enter().
+context.play_animation_by_name(entity, "Idle")?;
+```
+
+```rust
+// Call once when movement starts.
+context.crossfade_animation_by_name(entity, "Walking", 0.3)?;
+```
+
+- `duration` is the fade length in seconds. Use a finite, nonnegative value. Playback starts immediately if the duration is `0.0` or there is no player. Calling every frame restarts the fade.
+- The destination starts at time zero and inherits speed and looping. Seeking and changes to speed or looping affect the destination. Use `pause_animation()` and `resume_animation()` to pause and resume both clips and the fade together.
+- Tracks match by node and property. Translation, scale, and morph weights blend linearly. Rotations use spherical linear interpolation (SLERP). If only one clip animates a property, the other side uses the model’s initial value.
+- An immediate `play_*` call cancels the fade. Starting another fade uses the previous destination as the new source, which can cause a visible jump.
+
+### Robot Comparison Demo
+
+Run `cargo run -p basic_3d --release` from the `engine` directory to open [EditAnimationScene](../../examples/basic_3d/src/edit_animation_scene.rs). Both robots switch between the custom clips `robot_guard` and `robot_cheer` every three seconds. Watch the arms and facial expressions change instantly on the left and over one second on the right.
+
+```rust
+// Both robots share the same AnimationAssetId.
+context.play_registered_animation(left, next)?;
+context.crossfade_registered_animation(right, next, 1.0)?;
+```
+
+Press `Space` to switch manually during playback between fades, `P` to pause or resume, `L` to toggle the spotlights, and `0` to return to Basic3dScene.
+
 ## Listing Animations and Reading State
 
 `animation_count()` and `animation_name()` cover embedded glTF animations. Use `animation_assets()` from the [Asset API](Asset.md) to list registered clips.
@@ -106,9 +145,11 @@ if let Some(player) = context.get_component::<AnimationPlayerComponent>(entity) 
 
 `source()` returns `AnimationSource::Model(index)` for an embedded clip or `AnimationSource::Registered(id)` for a custom clip. Read playback state with `time()`, `speed()`, `is_looping()`, and `is_playing()`.
 
+During a fade, `source()` and `time()` describe the destination. Check `is_transitioning()` to see whether a fade is active. `previous_source()` returns the outgoing source and `transition_progress()` returns progress from `0.0` to `1.0`. Both return `None` outside a fade.
+
 ## Creating Custom Animations
 
-This tutorial animates a character’s right arm and changes the shape of a sphere. Load both models during App setup. Skip this step if you already registered them under the names used in `basic_3d`.
+This standalone example raises and lowers a character’s right arm and changes the shape of a sphere. Load the models under the following names during App setup.
 
 ```rust
 unsafe {
@@ -173,7 +214,7 @@ context.play_registered_animation(fighter, arm_id)?;
 context.set_animation_looping(fighter, false)?;
 ```
 
-When you switch clips, properties without a track in the new clip keep their previous values. To return the right arm to its initial rotation, include that rotation in the next clip.
+When you switch immediately with `play_registered_animation()`, properties without a track in the new clip keep their previous values. To reset the right arm, include its initial rotation in the next clip.
 
 ### 5. Animate morph targets
 
@@ -220,5 +261,3 @@ context.unload_animation(morph_id)?;
 ```
 
 By default, the engine despawns Scene-owned Entities before calling `on_exit()`. If no other players reference the clips, you only need the two `unload_animation()` calls in `on_exit()`.
-
-See [edit_animation_scene.rs](../../examples/basic_3d/src/edit_animation_scene.rs) for a flying kick and sphere deformation that combine several tracks.

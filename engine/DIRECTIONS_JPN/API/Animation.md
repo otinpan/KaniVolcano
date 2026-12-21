@@ -8,7 +8,7 @@ glTF / GLBのnode animation（移動・回転・拡大縮小）、skeletal anima
 - 対象は`spawn_gltf_model()`が返すroot Entityです。`GltfModelRootComponent`と、有効なモデル資産が必要です。
 - `AnimationSystem`をSceneに登録してください。APIだけでは再生時刻や姿勢は更新されません。
 - STEP・LINEAR・CUBICSPLINE補間に対応しています。
-- 1インスタンスで同時に再生できるアニメーションは1つです。ブレンド・レイヤーには未対応です。
+- 1インスタンスにつき通常は1クリップ、クロスフェード中は最大2クリップを評価します。アニメーションレイヤーには未対応です。
 
 ## ロードと再生
 
@@ -87,6 +87,45 @@ context.play_animation(entity, 0)?;
 
 ループ無効時は終端で停止します。一時停止中も指定時刻の姿勢を反映するため、`set_animation_time()`で姿勢を確認できます。
 
+## クロスフェード
+
+再生中のクリップから別のクリップへ徐々に切り替えます。モデル内蔵と自作のクリップを組み合わせられます。
+
+| API | 遷移先 |
+|---|---|
+| `crossfade_animation(entity, index, duration)` | glTF内のindex |
+| `crossfade_animation_by_name(entity, name, duration)` | glTF内で最初に名前が一致したクリップ |
+| `crossfade_registered_animation(entity, id, duration)` | 登録済みの`AnimationAssetId` |
+
+例えば、`robot_expressive.glb`を生成した後に待機を開始し、移動開始時に0.3秒かけて歩行へ切り替えます。
+
+```rust
+// on_enter()で再生を開始
+context.play_animation_by_name(entity, "Idle")?;
+```
+
+```rust
+// 移動を開始したときに一度だけ呼ぶ
+context.crossfade_animation_by_name(entity, "Walking", 0.3)?;
+```
+
+- `duration`は遷移時間（秒）です。有限の非負値を指定します。`0.0`またはPlayerがない場合は即時再生します。毎フレーム呼ぶと遷移が毎回やり直しになります。
+- 遷移先は時刻0から始まり、速度とループ設定を引き継ぎます。遷移中の時刻・速度・ループ設定の変更は遷移先に適用されます。`pause_animation()`で両クリップと遷移を一時停止し、`resume_animation()`で再開します。
+- 同じnode・属性の値を合成します。移動・拡大縮小・Morph Weightは線形補間、回転は球面線形補間（SLERP）です。片方にしかない属性は、もう片方にモデルの初期値を使います。
+- 遷移中に`play_*`で即時再生すると遷移は終了します。別のクロスフェードを始めると直前の遷移先が新しい遷移元になるため、姿勢が急に変わることがあります。
+
+### ロボットの比較デモ
+
+`engine`ディレクトリで`cargo run -p basic_3d --release`を実行すると、[EditAnimationScene](../../examples/basic_3d/src/edit_animation_scene.rs)が開きます。2体のロボットが3秒ごとに自作クリップ`robot_guard`と`robot_cheer`を切り替えます。左は即時、右は1秒かけて腕の動きと表情が変わります。
+
+```rust
+// nextは2体で共有するAnimationAssetId
+context.play_registered_animation(left, next)?;
+context.crossfade_registered_animation(right, next, 1.0)?;
+```
+
+`Space`で手動切り替え（再生中かつ遷移中でないとき）、`P`で一時停止・再開、`L`でスポットライトの切り替え、`0`でBasic3dSceneへ移動します。
+
 ## 一覧と状態の取得
 
 `animation_count()`と`animation_name()`はglTF内蔵アニメーションが対象です。自作アニメーションは[Asset API](Asset.md)の`animation_assets()`で一覧を取得します。
@@ -106,9 +145,11 @@ if let Some(player) = context.get_component::<AnimationPlayerComponent>(entity) 
 
 `source()`は内蔵なら`AnimationSource::Model(index)`、自作なら`AnimationSource::Registered(id)`を返します。`time()`・`speed()`・`is_looping()`・`is_playing()`で再生状態を確認できます。
 
+遷移中の`source()`と`time()`は遷移先の情報です。`is_transitioning()`で遷移中かを確認できます。`previous_source()`は遷移元、`transition_progress()`は進捗（`0.0`〜`1.0`）を返し、遷移していないときはどちらも`None`です。
+
 ## 任意アニメーションの作成
 
-右腕を上げて戻す動きと、球の形を変える動きを作ります。`basic_3d`の例に合わせて、Appの初期化時に次の2つをロードします。登録済みの場合は省略してください。
+右腕を上げて戻す動きと、球の形を変える動きを作る独立した例です。Appの初期化時に次の名前でモデルをロードします。
 
 ```rust
 unsafe {
@@ -173,7 +214,7 @@ context.play_registered_animation(fighter, arm_id)?;
 context.set_animation_looping(fighter, false)?;
 ```
 
-切り替え後のtrackにない属性は直前の値を維持します。例えば右腕を元に戻したい場合は、次のアニメーションにも右腕の初期回転を指定してください。
+`play_registered_animation()`で即時に切り替えると、新しいクリップにtrackがない属性は直前の値を維持します。例えば右腕を元に戻すには、次のクリップにも右腕の初期回転を指定します。
 
 ### 5. Morph Animationの作成
 
@@ -220,5 +261,3 @@ context.unload_animation(morph_id)?;
 ```
 
 Scene所有のEntityは通常、`on_exit()`の前にdespawnされます。他に参照がなければ、`on_exit()`では資産の解放だけで済みます。
-
-複数のtrackを組み合わせた跳び蹴りと球の変形は、[edit_animation_scene.rs](../../examples/basic_3d/src/edit_animation_scene.rs)を参照してください。

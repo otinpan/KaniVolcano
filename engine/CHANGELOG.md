@@ -216,3 +216,9 @@ Fixed job system crashes in optimized builds caused by reusing a previous worker
 * **Lighting change.** Removed the built-in point lights, directional light, and camera spotlight. Existing scenes now receive only ambient light by default. Use `LightApi` to restore direct lighting.
 * Updated `Lit3D`, `Pbr3D`, and `SkinnedPbr3D` shaders to skip lighting calculations outside each light’s range or cone and reuse normalized directions.
 * Added camera-following and moving spotlight examples to `basic_3d` and documented the Light API in English and Japanese.
+
+## v0.8.6
+* Added `crossfade_animation()`, `crossfade_animation_by_name()`, and `crossfade_registered_animation()` to blend between embedded glTF and custom clips. Crossfades support node, skeletal, and morph animations.
+* Added `is_transitioning()`, `transition_progress()`, and `previous_source()` to `AnimationPlayerComponent`.
+* Players retain both clips during a crossfade and release the outgoing reference when the transition ends.
+* Updated `EditAnimationScene` in `basic_3d` to compare instant switching and a one-second crossfade side by side using two robots. Added English and Japanese examples.

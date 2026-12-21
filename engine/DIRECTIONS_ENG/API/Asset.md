@@ -109,6 +109,8 @@ for (id, mesh) in context.mesh_assets() {
 
 Custom clips stay registered when their reference count reaches zero. Call `context.unload_animation(id)?` once all players have switched to another clip or been removed. Paused and finished players still hold references, so unloading a clip they use returns an error.
 
+During a [crossfade](Animation.md#crossfading), the player holds a reference to each registered clip involved. It releases the outgoing reference when the fade finishes.
+
 ### GPU Assets
 
 Unregister assets with zero references, regardless of `auto_release`. GPU destruction runs during the next RenderSystem stage.

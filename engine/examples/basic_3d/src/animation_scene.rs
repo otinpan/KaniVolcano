@@ -78,7 +78,7 @@ impl AnimationScene{
         }
 
         let skeletal_model0=context.spawn_gltf_model(
-            "skeletal_model",
+            "cesium_man",
             Transform{
                 position: vec3(0.0,1.0,0.0),
                 rotation: vec3(90.0,90.0,0.0),

@@ -101,9 +101,15 @@ unsafe fn load_models(app: &mut App) -> Result<()> {
     )?;
 
     app.load_gltf_model(
-        "skeletal_model",
+        "cesium_man",
         "assets/models/cesium_man.glb",
-        false, // Shared by AnimationScene and EditAnimationScene.
+        false,
+    )?;
+
+    app.load_gltf_model(
+        "robot_expressive",
+        "assets/models/robot_expressive.glb",
+        false, // Reuse the same asset when returning to EditAnimationScene.
     )?;
 
     app.load_gltf_model(
@@ -122,12 +128,6 @@ unsafe fn load_models(app: &mut App) -> Result<()> {
         "morph_cube",
         "assets/models/morph_cube.glb",
         true,
-    )?;
-    // AnimationScene unloads and reloads its own sphere during the asset demo.
-    app.load_gltf_model(
-        "kick_sphere",
-        "assets/models/morph_sphere.glb",
-        false,
     )?;
     app.load_gltf_model(
         "morph_sphere",
