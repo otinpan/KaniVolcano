@@ -37,6 +37,7 @@ impl Scene for ParallelCalculatorScene {
         //self.spawn_rotate_primitive(context)?;
 
         self.add_update_systems(context);
+        crate::lighting::camera_lights(context)?;
         self.add_thread_profiler(context)?;
         self.bind_input_commands(context);
         Ok(())

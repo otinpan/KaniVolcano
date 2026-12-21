@@ -63,7 +63,8 @@ use self::swapchain::{create_framebuffers, create_swapchain, create_swapchain_im
 use self::sync::{create_render_finished_semaphores, create_sync_objects};
 use self::types::{Mesh, PbrMaterialDescriptor, RenderSkybox, VulkanData};
 pub use self::types::{
-    MeshHandle, PipelineKey, RenderCamera, RenderItem, RenderMaterial, RenderAlphaMode, SkyboxTextureHandle, TextureHandle,
+    MeshHandle, PipelineKey, RenderCamera, RenderLights, RenderItem, RenderMaterial, RenderAlphaMode, SkyboxTextureHandle, TextureHandle,
+    RenderAmbientLight, RenderDirectionalLight, RenderPointLight, RenderSpotLight,
     TextRenderItem, TextureColorSpace, GltfTextureHandle, SkinningBuffer, SkinningRange, MorphVertexData, MorphWeightBuffer,
     MorphWeightHeader, MorphWeightRange,
 };
@@ -1043,6 +1044,10 @@ impl VulkanRenderer {
 
     pub fn set_camera(&mut self, camera: RenderCamera) {
         self.data.camera = camera;
+    }
+
+    pub fn set_lights(&mut self, lights: RenderLights) {
+        self.data.lights = lights;
     }
 
     /// Returns the currently applied sample count.

@@ -21,6 +21,7 @@ impl Scene for MaterialScene {
         self.create_camera(context)?;
         self.create_spheres(context)?;
         context.add_update_system("camera", CameraSystem);
+        crate::lighting::camera_lights(context)?;
         context.bind_input_command(
             KeyCode::Digit0,
             InputTrigger::Pressed,

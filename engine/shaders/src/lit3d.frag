@@ -44,7 +44,8 @@ void main() {
   vec3 normal = normalize(fragNormal);
   vec3 lighting = light.ambientColor.rgb * light.ambientColor.a;
 
-  vec3 dirLightDir = normalize(-light.directionalDirection.xyz);
+  // RenderSystem supplies unit directional and spot light vectors.
+  vec3 dirLightDir = -light.directionalDirection.xyz;
   float dirDiffuse = max(dot(normal, dirLightDir), 0.0);
   lighting += light.directionalColor.rgb * light.directionalColor.a * dirDiffuse;
 
@@ -52,46 +53,41 @@ void main() {
 
   for (int i = 0; i < pointLightCount; i++) {
     vec3 toLight = light.pointLightPositions[i].xyz - fragWorldPos;
-    float distance = length(toLight);
-    vec3 pointLightDir = normalize(toLight);
-
     float radius = light.pointLightPositions[i].w;
-    float attenuation = clamp(1.0 - distance / radius, 0.0, 1.0);
-    attenuation *= attenuation;
-
-    float pointDiffuse = max(dot(normal, pointLightDir), 0.0);
-
-    lighting += light.pointLightColors[i].rgb
-      * light.pointLightColors[i].a
-      * pointDiffuse
-      * attenuation;
+    float distanceSq = dot(toLight, toLight);
+    if (radius <= 0.0 || distanceSq >= radius * radius) {
+      continue;
+    }
+    float invDistance = inversesqrt(max(distanceSq, 1e-12));
+    vec3 L = toLight * invDistance;
+    float falloff = 1.0 - (distanceSq * invDistance) / radius;
+    float attenuation = falloff * falloff;
+    vec3 radiance = light.pointLightColors[i].rgb * light.pointLightColors[i].a * attenuation;
+    lighting += radiance * max(dot(normal, L), 0.0);
   }
 
   int spotLightCount = int(light.lightParams.x);
 
   for (int i = 0; i < spotLightCount; i++) {
     vec3 toLight = light.spotLightPositions[i].xyz - fragWorldPos;
-    float distance = length(toLight);
-    vec3 lightDir = normalize(toLight);
-
     float radius = light.spotLightPositions[i].w;
-    float attenuation = clamp(1.0 - distance / radius, 0.0, 1.0);
-    attenuation *= attenuation;
-
-    vec3 spotForward = normalize(light.spotLightDirections[i].xyz);
-    float theta = dot(normalize(-lightDir), spotForward);
-
-    float innerCutoff = light.spotLightConeParams[i].x;
-    float outerCutoff = light.spotLightConeParams[i].y;
-    float cone = smoothstep(outerCutoff, innerCutoff, theta);
-
-    float diffuse = max(dot(normal, lightDir), 0.0);
-
-    lighting += light.spotLightColors[i].rgb
-      * light.spotLightColors[i].a
-      * diffuse
-      * attenuation
-      * cone;
+    float distanceSq = dot(toLight, toLight);
+    if (radius <= 0.0 || distanceSq >= radius * radius) {
+      continue;
+    }
+    float invDistance = inversesqrt(max(distanceSq, 1e-12));
+    vec3 L = toLight * invDistance;
+    float theta = dot(-L, light.spotLightDirections[i].xyz);
+    float inner = light.spotLightConeParams[i].x;
+    float outer = light.spotLightConeParams[i].y;
+    float cone = inner > outer ? smoothstep(outer, inner, theta) : step(outer, theta);
+    if (cone <= 0.0) {
+      continue;
+    }
+    float falloff = 1.0 - (distanceSq * invDistance) / radius;
+    float attenuation = falloff * falloff * cone;
+    vec3 radiance = light.spotLightColors[i].rgb * light.spotLightColors[i].a * attenuation;
+    lighting += radiance * max(dot(normal, L), 0.0);
   }
 
   vec3 rgb = base.rgb * fragColor * lighting;

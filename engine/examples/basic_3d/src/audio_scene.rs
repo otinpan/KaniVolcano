@@ -50,6 +50,7 @@ impl Scene for AudioScene {
             })
             .collect();
         self.add_update_systems(context);
+        crate::lighting::camera_lights(context)?;
 
         self.bind_input_commands(context);
         Ok(())

@@ -22,6 +22,7 @@ impl Scene for AnimationScene{
     fn on_enter(&mut self, context: &mut SceneContext<'_>) -> Result<()>{
         self.scene_id=context.scene_id();
         self.create_camera(context)?;
+        crate::lighting::fixed_lights(context)?;
         self.add_update_systems(context);
         self.create_models(context)?;
         Ok(())

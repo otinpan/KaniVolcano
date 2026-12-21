@@ -31,6 +31,7 @@ impl Scene for Basic3dScene {
         self.create_texts(context)?;
         self.create_camera(context)?;
         self.add_update_systems(context);
+        crate::lighting::camera_lights(context)?;
         self.bind_input_commands(context);
         Ok(())
     }

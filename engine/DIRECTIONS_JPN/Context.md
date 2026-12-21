@@ -98,6 +98,7 @@ impl Command for CreateRectangleCommand{
 * EntityApi
 * AssetApi
 * ObjectApi
+* [LightApi](API/Light.md)
 * RenderCommandApi
 * AssetLoadApi
 * AudioApi
@@ -165,6 +166,7 @@ EntityAPIを使うことが出来ます。ただ、EntityAPIで使える`spaw()`
 `Scene`の`update()`、Systemトレイトの`update()`は`UpdateContext`を使うことが出来ます。
 * EntityAPI
 * ObjectAPI
+* [LightApi](API/Light.md)
 * AssetAPI
 * InputAPI
 * TimeAPI
@@ -180,6 +182,7 @@ EntityAPIを使うことが出来ます。ただ、EntityAPIで使える`spaw()`
 Commandトレイトの`execute()`は`CommandContext`を使うことが出来ます。
 * EntityAPI
 * ObjectAPI
+* [LightApi](API/Light.md)
 * AssetAPI
 * InputAPI
 * RenderCommandAPI

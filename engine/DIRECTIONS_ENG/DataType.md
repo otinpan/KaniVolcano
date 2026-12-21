@@ -63,6 +63,7 @@ pub struct FontAsset{
 
 - `Mesh3D`: normal 3D rendering without lighting
 - `Lit3D`: 3D rendering affected by lights
+- `Pbr3D` / `SkinnedPbr3D` — physically based rendering for regular and skinned meshes. See the [Light API](API/Light.md) for lighting settings.
 - `Transparent3D`: transparent 3D rendering
 - `DebugLine3D`: line rendering for debugging
 - `Ui2D`: 2D UI rendering

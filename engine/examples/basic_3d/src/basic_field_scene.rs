@@ -7,6 +7,7 @@ use winit::keyboard::KeyCode;
 use crate::{ThreadProfilerBootstrap, ChangeSceneCommand};
 pub struct BasicFieldScene {
     scene_id: SceneId,
+    spotlights: Vec<EntityId>,
 }
 
 impl Scene for BasicFieldScene {
@@ -20,6 +21,7 @@ impl Scene for BasicFieldScene {
         self.scene_id=context.scene_id();
         context.set_skybox("default")?;
         self.create_camera(context)?;
+        self.create_lights(context)?;
         self.create_fundation(context)?;
         self.create_models(context)?;
         self.create_texts(context)?;
@@ -30,6 +32,12 @@ impl Scene for BasicFieldScene {
     }
 
     fn update(&mut self, context: &mut UpdateContext<'_>) -> Result<()> {
+        let time = context.elapsed_seconds();
+        for (i, &entity) in self.spotlights.iter().enumerate() {
+            if let Some(transform) = context.get_component_mut::<TransformComponent>(entity) {
+                transform.transform = spotlight_transform(i, time);
+            }
+        }
         Ok(())
     }
 
@@ -38,7 +46,52 @@ impl Scene for BasicFieldScene {
     }
 }
 
+const COLORS: [cgmath::Vector3<f32>; 6] = [
+    vec3(1.0, 0.02, 0.22),
+    vec3(0.02, 0.75, 1.0),
+    vec3(1.0, 0.45, 0.02),
+    vec3(0.58, 0.04, 1.0),
+    vec3(0.05, 1.0, 0.38),
+    vec3(1.0, 0.05, 0.68),
+];
+
+fn spotlight_transform(index: usize, time: f32) -> Transform {
+    let phase = index as f32 * std::f32::consts::TAU / COLORS.len() as f32;
+    let (sin, cos) = (phase + time * 0.55).sin_cos();
+    let position = vec3(4.0 * cos, 4.0 * sin - 1.5, 6.5);
+    let target = vec3(
+        3.5 * (phase + time * 1.3).sin(),
+        4.5 * (phase - time * 0.9).cos() - 1.5,
+        0.0,
+    );
+    Transform {
+        position,
+        rotation: crate::lighting::aim(target - position),
+        ..Default::default()
+    }
+}
+
 impl BasicFieldScene {
+    fn create_lights(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
+        context.spawn_ambient_light(AmbientLightComponent::default())?;
+        context.spawn_directional_light(
+            crate::lighting::aim(vec3(-0.8, -1.0, -1.0)),
+            DirectionalLightComponent { intensity: 0.45, ..Default::default() },
+        )?;
+        self.spotlights.clear();
+        for (i, color) in COLORS.into_iter().enumerate() {
+            let light = context.spawn_spot_light(spotlight_transform(i, 0.0), SpotLightComponent {
+                color,
+                intensity: 6.0,
+                range: 20.0,
+                inner_angle: 7.0,
+                outer_angle: 14.0,
+            })?;
+            self.spotlights.push(light);
+        }
+        Ok(())
+    }
+
     fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
         let camera = context.spawn();
         context.add_component(camera, TransformComponent { transform: Transform::default() })?;
@@ -130,7 +183,7 @@ impl BasicFieldScene {
             vec3(0.5, 0.5, 0.5),
             1.0,
             None,
-            PipelineKey::Mesh3D,
+            PipelineKey::Lit3D,
         )?;
 
         Ok(())
@@ -207,6 +260,7 @@ impl Default for BasicFieldScene {
     fn default() -> Self {
         Self {
             scene_id: SceneId(0),
+            spotlights: Vec::with_capacity(COLORS.len()),
         }
     }
 }

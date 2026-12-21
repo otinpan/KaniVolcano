@@ -1,5 +1,4 @@
 use anyhow::Result;
-use cgmath::InnerSpace;
 use cgmath::{Deg, point3};
 use std::mem::size_of;
 use std::ptr::copy_nonoverlapping as memcpy;
@@ -7,7 +6,7 @@ use vulkanalia::prelude::v1_0::*;
 
 use super::VulkanRenderer;
 use super::buffer::create_buffer;
-use super::types::{MaterialDescriptor, TextureHandle, VulkanData};
+use super::types::{MaterialDescriptor, RenderLights, TextureHandle, VulkanData};
 
 type Mat4 = cgmath::Matrix4<f32>;
 
@@ -22,7 +21,7 @@ struct UniformBufferObject {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct LightUniformBufferObject {
     pub direction: [f32; 4],
     pub color: [f32; 4],
@@ -798,57 +797,68 @@ pub unsafe fn create_light_uniform_buffers(
     Ok(())
 }
 
+impl From<&RenderLights> for LightUniformBufferObject {
+    fn from(lights: &RenderLights) -> Self {
+        let point_count = lights.point_count.min(MAX_POINT_LIGHTS);
+        let spot_count = lights.spot_count.min(MAX_SPOT_LIGHTS);
+        let mut ubo = Self {
+            // Lit3D normalizes this direction even when the intensity is zero.
+            direction: [1.0, 0.0, 0.0, 0.0],
+            ambient: [0.1, 0.1, 0.1, 1.0],
+            light_params: [spot_count as f32, point_count as f32, 0.0, 0.0],
+            ..Self::default()
+        };
+        if let Some(light) = lights.directional {
+            ubo.direction = light.direction.extend(0.0).into();
+            ubo.color = light.color.extend(light.intensity).into();
+        }
+        if let Some(light) = lights.ambient {
+            ubo.ambient = light.color.extend(light.intensity).into();
+        }
+        for (i, light) in lights.point_lights[..point_count].iter().enumerate() {
+            ubo.point_light_positions[i] = light.position.extend(light.range).into();
+            ubo.point_light_colors[i] = light.color.extend(light.intensity).into();
+        }
+        for (i, light) in lights.spot_lights[..spot_count].iter().enumerate() {
+            ubo.spot_light_positions[i] = light.position.extend(light.range).into();
+            ubo.spot_light_directions[i] = light.direction.extend(0.0).into();
+            ubo.spot_light_colors[i] = light.color.extend(light.intensity).into();
+            ubo.spot_light_cone_params[i] = [
+                light.inner_angle.to_radians().cos(),
+                light.outer_angle.to_radians().cos(),
+                0.0,
+                0.0,
+            ];
+        }
+        ubo
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn light_uniform_packs_counts_range_intensity_and_cone() {
+    let mut lights = RenderLights {
+        point_count: MAX_POINT_LIGHTS + 1,
+        spot_count: 1,
+        ..Default::default()
+    };
+    lights.point_lights[0].range = 6.0;
+    lights.point_lights[0].intensity = 2.0;
+    lights.spot_lights[0].inner_angle = 0.0;
+    lights.spot_lights[0].outer_angle = 60.0;
+    let ubo = LightUniformBufferObject::from(&lights);
+    assert_eq!(ubo.light_params, [1.0, MAX_POINT_LIGHTS as f32, 0.0, 0.0]);
+    assert_eq!(ubo.point_light_positions[0][3], 6.0);
+    assert_eq!(ubo.point_light_colors[0][3], 2.0);
+    assert_eq!(ubo.spot_light_cone_params[0][0], 1.0);
+    assert!((ubo.spot_light_cone_params[0][1] - 0.5).abs() < 1e-6);
+}
+
 pub unsafe fn update_light_uniform_buffer(
     renderer: &mut VulkanRenderer,
     image_index: usize,
 ) -> Result<()> {
-    let mut point_light_positions = [[0.0; 4]; MAX_POINT_LIGHTS];
-    let mut point_light_colors = [[0.0; 4]; MAX_POINT_LIGHTS];
-    let mut spot_light_positions = [[0.0; 4]; MAX_SPOT_LIGHTS];
-    let mut spot_light_directions = [[0.0; 4]; MAX_SPOT_LIGHTS];
-    let mut spot_light_colors = [[0.0; 4]; MAX_SPOT_LIGHTS];
-    let mut spot_light_cone_params = [[0.0; 4]; MAX_SPOT_LIGHTS];
-
-    point_light_positions[0] = [-5.0, 0.0, 2.5, 6.0];
-    point_light_colors[0] = [1.0, 0.85, 0.65, 2.0];
-
-    point_light_positions[1] = [-5.0, 2.0, 1.5, 5.0];
-    point_light_colors[1] = [0.35, 0.55, 1.0, 1.5];
-
-    point_light_positions[2] = [-5.0, -2.0, 1.5, 5.0];
-    point_light_colors[2] = [1.0, 0.35, 0.45, 1.5];
-
-    let spot_light_pos = renderer.data.camera.position;
-    let forward = renderer.data.camera.target - renderer.data.camera.position;
-    let spot_light_dir = if forward.magnitude2() > f32::EPSILON {
-        forward.normalize()
-    } else {
-        cgmath::vec3(1.0, 0.0, 0.0)
-    };
-
-    spot_light_positions[0] = [spot_light_pos.x, spot_light_pos.y, spot_light_pos.z, 12.0];
-
-    spot_light_directions[0] = [spot_light_dir.x, spot_light_dir.y, spot_light_dir.z, 0.0];
-    spot_light_colors[0] = [1.0, 1.0, 0.85, 3.0];
-    spot_light_cone_params[0] = [
-        15.0_f32.to_radians().cos(), //inner
-        15.0_f32.to_radians().cos(), //outer
-        0.0,
-        0.0,
-    ];
-
-    let light = LightUniformBufferObject {
-        direction: [-0.8, -1.0, -1.0, 0.0],
-        color: [0.5, 0.5, 0.5, 1.0],
-        ambient: [0.10, 0.10, 0.10, 1.0],
-        light_params: [1.0, 3.0, 0.0, 0.0],
-        point_light_positions,
-        point_light_colors,
-        spot_light_positions,
-        spot_light_directions,
-        spot_light_colors,
-        spot_light_cone_params,
-    };
+    let light = LightUniformBufferObject::from(&renderer.data.lights);
 
     let memory = renderer.device.map_memory(
         renderer.data.light_uniform_buffers_memory[image_index],

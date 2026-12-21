@@ -60,6 +60,7 @@ pub struct FontAsset{
 
 - `Mesh3D`: 通常の3D描画に使います。ライトの影響は受けません。
 - `Lit3D`: ライトの影響を受ける3D描画に使います。
+- `Pbr3D` / `SkinnedPbr3D` — 通常メッシュとスキニングメッシュの物理ベース描画に使います。照明の設定は[Light API](API/Light.md)を参照してください。
 - `Transparent3D`: 半透明の3D描画に使います。
 - `DebugLine3D`: デバッグ用の線描画に使います。
 - `Ui2D`: 画面上に表示する2D UI描画に使います。

@@ -62,6 +62,7 @@ It provides:
 - Entity API
 - Asset API
 - Object API
+- [Light API](API/Light.md)
 - RenderCommand API
 - Scene specific helpers
 
@@ -120,6 +121,7 @@ It provides:
 
 - Entity API
 - Object API
+- [Light API](API/Light.md)
 - Asset API
 - Input API
 - Time API
@@ -137,6 +139,7 @@ It provides:
 
 - Entity API
 - Object API
+- [Light API](API/Light.md)
 - Asset API
 - Input API
 - RenderCommand API

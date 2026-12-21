@@ -2,8 +2,11 @@ use crate::TransformComponent;
 use std::collections::HashMap;
 use crate::{ParentComponent, SkinningComponent, MorphComponent};
 use anyhow::{Result, anyhow};
+use cgmath::InnerSpace;
+use crate::{AmbientLightComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent};
 use renderer_vulkan::{
-    RenderCamera, RenderItem, SkyboxTextureHandle, VulkanRenderer,
+    RenderAmbientLight, RenderDirectionalLight, RenderPointLight, RenderSpotLight,
+    RenderCamera, RenderItem, SkyboxTextureHandle, VulkanRenderer, RenderLights,
     TextRenderItem, Msaa,
 };
 
@@ -73,6 +76,10 @@ impl<'a> RenderContext<'a> {
 
     pub(crate) fn set_camera(&mut self, camera: RenderCamera) {
         self.renderer.set_camera(camera);
+    }
+
+    pub(crate) fn set_lights(&mut self, lights: RenderLights) {
+        self.renderer.set_lights(lights);
     }
 
     pub(crate) fn set_msaa(&mut self, msaa: Msaa) -> Result<()>{
@@ -180,6 +187,66 @@ pub struct RenderSystem {
     morph_indices: HashMap<EntityId, usize>,
 }
 
+fn visible_lights<T: Component>(world: &World) -> impl Iterator<Item = (EntityId, &T)> {
+    let visibility = world.get_pool::<VisibilityComponent>();
+    world.get_pool::<T>().into_iter().flat_map(|pool| pool.iter())
+        .filter(move |(entity, _)| {
+            visibility.and_then(|pool| pool.get(*entity)).is_none_or(|v| v.is_visible)
+        })
+}
+
+fn collect_lights(world: &World) -> RenderLights {
+    let mut lights = RenderLights::default();
+    let transforms = world.get_pool::<GlobalTransformComponent>();
+    let transform = |entity| transforms?.get(entity);
+    let direction = |t: &GlobalTransformComponent| {
+        let forward = t.matrix.x.truncate();
+        let length2 = forward.magnitude2();
+        (length2.is_finite() && length2 > 0.0).then(|| forward / length2.sqrt())
+    };
+
+    for (entity, light) in visible_lights::<PointLightComponent>(world) {
+        let Some(t) = transform(entity) else { continue };
+        lights.point_lights[lights.point_count] = RenderPointLight {
+            position: t.matrix.w.truncate(),
+            color: light.color,
+            intensity: light.intensity,
+            range: light.range,
+        };
+        lights.point_count += 1;
+        if lights.point_count == lights.point_lights.len() { break }
+    }
+
+    for (entity, light) in visible_lights::<SpotLightComponent>(world) {
+        let Some(t) = transform(entity) else { continue };
+        let Some(direction) = direction(t) else { continue };
+        lights.spot_lights[lights.spot_count] = RenderSpotLight {
+            position: t.matrix.w.truncate(),
+            direction,
+            color: light.color,
+            intensity: light.intensity,
+            range: light.range,
+            inner_angle: light.inner_angle,
+            outer_angle: light.outer_angle,
+        };
+        lights.spot_count += 1;
+        if lights.spot_count == lights.spot_lights.len() { break }
+    }
+
+    lights.directional = visible_lights::<DirectionalLightComponent>(world)
+        .find_map(|(entity, light)| Some(RenderDirectionalLight {
+            direction: direction(transform(entity)?)?,
+            color: light.color,
+            intensity: light.intensity,
+        }));
+    lights.ambient = visible_lights::<AmbientLightComponent>(world)
+        .next().map(|(_, light)| RenderAmbientLight {
+            color: light.color,
+            intensity: light.intensity,
+        });
+    lights
+}
+
 impl RenderSystem {
     pub(crate) fn clear_deformations(&mut self) {
         self.skinning_entities.clear();
@@ -249,6 +316,7 @@ impl RenderSystem {
         if let Some(render_camera) = render_camera {
             context.set_camera(render_camera);
         }
+        context.set_lights(collect_lights(context.world));
 
         Ok(())
     }
@@ -331,8 +399,30 @@ impl RenderSystem {
 }
 
 #[cfg(test)]
-mod skinning_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn lights_use_world_transform_and_follow_visibility() {
+        use cgmath::{Matrix4, vec3, vec4};
+        let mut world = World::default();
+        let entity = world.spawn();
+        let mut matrix = Matrix4::from_translation(vec3(1.0, 2.0, 3.0));
+        matrix.x = vec4(0.0, 2.0, 0.0, 0.0);
+        world.add_component(entity, GlobalTransformComponent { matrix });
+        world.add_component(entity, SpotLightComponent::default());
+        world.add_component(entity, DirectionalLightComponent::default());
+        let lights = collect_lights(&world);
+        assert_eq!(lights.spot_count, 1);
+        assert_eq!(lights.spot_lights[0].position, vec3(1.0, 2.0, 3.0));
+        assert_eq!(lights.spot_lights[0].direction, vec3(0.0, 1.0, 0.0));
+        assert_eq!(lights.directional.unwrap().direction, vec3(0.0, 1.0, 0.0));
+
+        world.add_component(entity, VisibilityComponent { is_visible: false });
+        let lights = collect_lights(&world);
+        assert_eq!(lights.spot_count, 0);
+        assert!(lights.directional.is_none());
+    }
 
     #[test]
     fn morph_indices_share_nodes_and_reset_each_frame() {

@@ -90,14 +90,6 @@ vec3 evaluateLight(vec3 N, vec3 V, vec3 L, vec3 radiance,
   return (diffuse + specular) * radiance * NoL;
 }
 
-float rangeAttenuation(float distanceToLight, float radius) {
-  if (radius <= 0.0) {
-    return 0.0;
-  }
-  float falloff = clamp(1.0 - distanceToLight / radius, 0.0, 1.0);
-  return falloff * falloff;
-}
-
 void main() {
   vec3 N = safeNormalize(fragNormal);
   if (pcs.normalParams.y > 0.5) {
@@ -124,36 +116,47 @@ void main() {
   float roughness = clamp(pcs.materialParams.y * mr.g, 0.045, 1.0);
   vec3 f0 = mix(vec3(0.04), baseColor, metallic);
 
-  vec3 color = evaluateLight(N, V, safeNormalize(-light.directionalDirection.xyz),
+  // RenderSystem supplies unit directional and spot light vectors.
+  vec3 color = evaluateLight(N, V, -light.directionalDirection.xyz,
       light.directionalColor.rgb * light.directionalColor.a,
       baseColor, metallic, roughness, f0);
 
   int pointCount = int(clamp(light.lightParams.y, 0.0, float(MAX_POINT_LIGHTS)));
   for (int i = 0; i < pointCount; ++i) {
     vec3 toLight = light.pointLightPositions[i].xyz - fragWorldPos;
-    float attenuation = rangeAttenuation(length(toLight), light.pointLightPositions[i].w);
-    if (attenuation <= 0.0) {
+    float radius = light.pointLightPositions[i].w;
+    float distanceSq = dot(toLight, toLight);
+    if (radius <= 0.0 || distanceSq >= radius * radius) {
       continue;
     }
+    float invDistance = inversesqrt(max(distanceSq, 1e-12));
+    vec3 L = toLight * invDistance;
+    float falloff = 1.0 - (distanceSq * invDistance) / radius;
+    float attenuation = falloff * falloff;
     vec3 radiance = light.pointLightColors[i].rgb * light.pointLightColors[i].a * attenuation;
-    color += evaluateLight(N, V, safeNormalize(toLight), radiance,
-        baseColor, metallic, roughness, f0);
+    color += evaluateLight(N, V, L, radiance, baseColor, metallic, roughness, f0);
   }
 
   int spotCount = int(clamp(light.lightParams.x, 0.0, float(MAX_SPOT_LIGHTS)));
   for (int i = 0; i < spotCount; ++i) {
     vec3 toLight = light.spotLightPositions[i].xyz - fragWorldPos;
-    float attenuation = rangeAttenuation(length(toLight), light.spotLightPositions[i].w);
-    if (attenuation <= 0.0) {
+    float radius = light.spotLightPositions[i].w;
+    float distanceSq = dot(toLight, toLight);
+    if (radius <= 0.0 || distanceSq >= radius * radius) {
       continue;
     }
-    vec3 L = safeNormalize(toLight);
-    float theta = dot(-L, safeNormalize(light.spotLightDirections[i].xyz));
+    float invDistance = inversesqrt(max(distanceSq, 1e-12));
+    vec3 L = toLight * invDistance;
+    float theta = dot(-L, light.spotLightDirections[i].xyz);
     float inner = light.spotLightConeParams[i].x;
     float outer = light.spotLightConeParams[i].y;
-    // Equal cutoffs represent a hard cone; avoid undefined smoothstep edges.
     float cone = inner > outer ? smoothstep(outer, inner, theta) : step(outer, theta);
-    vec3 radiance = light.spotLightColors[i].rgb * light.spotLightColors[i].a * attenuation * cone;
+    if (cone <= 0.0) {
+      continue;
+    }
+    float falloff = 1.0 - (distanceSq * invDistance) / radius;
+    float attenuation = falloff * falloff * cone;
+    vec3 radiance = light.spotLightColors[i].rgb * light.spotLightColors[i].a * attenuation;
     color += evaluateLight(N, V, L, radiance, baseColor, metallic, roughness, f0);
   }
 

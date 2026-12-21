@@ -1,5 +1,6 @@
 mod basic_3d_scene;
 mod basic_field_scene;
+mod lighting;
 mod material_scene;
 mod animation_scene;
 mod edit_animation_scene;

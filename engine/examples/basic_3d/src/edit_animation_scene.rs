@@ -51,6 +51,7 @@ impl Scene for EditAnimationScene {
             },
         )?;
         context.add_update_system("camera", CameraSystem);
+        crate::lighting::fixed_lights(context)?;
         context.add_fixed_update_system("animation", AnimationSystem::default());
 
         let fighter = context.spawn_gltf_model(
