@@ -210,3 +210,9 @@ Fixed job system crashes in optimized builds caused by reusing a previous worker
 * Registered clips survive model unloading. Use `unload_animation()` after all players release the clip. Paused and finished players still hold references.
 * **Breaking change:** Replaced `AnimationPlayerComponent::animation_index()` with `source()`, which returns `AnimationSource::Model(index)` or `AnimationSource::Registered(id)`. Use the Animation API to change playback, as direct mutable access through the Entity API is now restricted.
 * Added `EditAnimationScene` to `basic_3d` and custom animation tutorials in English and Japanese.
+
+## v0.8.5
+* Added `LightApi` to spawn and control lights as entities. Each scene can display up to 8 point lights, 8 spotlights, 1 directional light, and 1 ambient light at a time.
+* **Lighting change.** Removed the built-in point lights, directional light, and camera spotlight. Existing scenes now receive only ambient light by default. Use `LightApi` to restore direct lighting.
+* Updated `Lit3D`, `Pbr3D`, and `SkinnedPbr3D` shaders to skip lighting calculations outside each light’s range or cone and reuse normalized directions.
+* Added camera-following and moving spotlight examples to `basic_3d` and documented the Light API in English and Japanese.

@@ -76,18 +76,48 @@ fn sample_trs(track: &AnimationTrack, a: usize, b: usize, t: f32) -> Result<Samp
         }
         AnimationValues::Rotation(values) => {
             ensure!(values.len() == track.time.len(), "Invalid animation value count");
-            let start = quaternion(values[a])?;
-            let q = if a == b || t == 0.0 {
-                start
-            } else {
-                let mut end = quaternion(values[b])?;
-                // q and -q describe the same rotation; take the shortest arc.
-                if start.dot(end) < 0.0 { end = -end; }
-                start.slerp(end, t).normalize()
-            };
-            Ok(SampledValue::Rotation([q.v.x, q.v.y, q.v.z, q.s]))
+            blend_rotation(values[a], values[b], t)
         }
     }
+}
+
+fn blend_rotation(a: [f32; 4], b: [f32; 4], t: f32) -> Result<SampledValue> {
+    let mut q = quaternion(a)?;
+    if t != 0.0 {
+        let mut end = quaternion(b)?;
+        // q and -q describe the same rotation; take the shortest arc.
+        if q.dot(end) < 0.0 { end = -end; }
+        q = q.slerp(end, t).normalize();
+    }
+    Ok(SampledValue::Rotation([q.v.x, q.v.y, q.v.z, q.s]))
+}
+
+/// Blends matching local properties from the same node. Weight runs from 0 to 1.
+pub fn blend_value(from: SampledValue, to: SampledValue, weight: f32) -> Result<SampledValue> {
+    use SampledValue::*;
+    ensure!((0.0..=1.0).contains(&weight), "Invalid blend weight");
+    let lerp = |a: [f32; 3], b: [f32; 3]| -> Result<[f32; 3]> {
+        let value = std::array::from_fn(|i| a[i] * (1.0 - weight) + b[i] * weight);
+        ensure!(value.iter().all(|v| v.is_finite()), "Invalid animation value");
+        Ok(value)
+    };
+    match (from, to) {
+        (Translation(a), Translation(b)) => Ok(Translation(lerp(a, b)?)),
+        (Scale(a), Scale(b)) => Ok(Scale(lerp(a, b)?)),
+        (Rotation(a), Rotation(b)) => blend_rotation(a, b, weight),
+        _ => anyhow::bail!("Animation property mismatch"),
+    }
+}
+
+/// Writes the blended morph weights into `to` without allocating a new buffer.
+pub fn blend_weights(from: &[f32], to: &mut [f32], weight: f32) -> Result<()> {
+    ensure!((0.0..=1.0).contains(&weight), "Invalid blend weight");
+    ensure!(from.len() == to.len(), "Morph weight count mismatch");
+    for (&a, b) in from.iter().zip(to) {
+        *b = a * (1.0 - weight) + *b * weight;
+        ensure!(b.is_finite(), "Invalid blended morph weight");
+    }
+    Ok(())
 }
 
 /// Samples into an existing weight slice in O(log(keys) + targets), without allocation.
@@ -161,6 +191,32 @@ fn quaternion(value: [f32; 4]) -> Result<Quaternion<f32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blends_matching_properties_and_takes_shortest_arc() {
+        use SampledValue::*;
+        let a = Translation([0.0; 3]);
+        let b = Translation([4.0; 3]);
+        assert_eq!(blend_value(a, b, 0.0).unwrap(), a);
+        assert_eq!(blend_value(a, b, 1.0).unwrap(), b);
+        assert_eq!(blend_value(a, b, 0.25).unwrap(), Translation([1.0; 3]));
+        assert_eq!(blend_value(Scale([1.0; 3]), Scale([3.0; 3]), 0.5).unwrap(), Scale([2.0; 3]));
+        let identity = Rotation([0.0, 0.0, 0.0, 1.0]);
+        let turn = Rotation([0.0, 0.0, -1.0, -1.0]);
+        let Rotation(q) = blend_value(identity, turn, 0.5).unwrap() else { panic!() };
+        assert!((q[2] - std::f32::consts::FRAC_PI_8.sin()).abs() < 1e-6);
+        assert!(blend_value(a, identity, 0.5).is_err());
+        assert!(blend_value(a, b, f32::NAN).is_err());
+    }
+
+    #[test]
+    fn blends_morph_weights_in_place() {
+        let mut to = [1.0, 4.0];
+        blend_weights(&[-1.0, 2.0], &mut to, 0.25).unwrap();
+        assert_eq!(to, [-0.5, 2.5]);
+        assert!(blend_weights(&[0.0], &mut to, 0.5).is_err());
+        assert!(blend_weights(&[0.0; 2], &mut to, 1.1).is_err());
+    }
 
     #[test]
     fn morph_weights_sample_all_modes_without_clamping_weights() {
